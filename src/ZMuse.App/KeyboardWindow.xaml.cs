@@ -1,10 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using ZmsStudio.App.Editor;
-using ZmsStudio.Core.ZMusic;
+using ZMuse.App.Editor;
+using ZMuse.Core.ZMusic;
 
-namespace ZmsStudio.App;
+namespace ZMuse.App;
 
 public partial class KeyboardWindow : Window
 {

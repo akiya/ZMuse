@@ -2,9 +2,9 @@ using System.Windows;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
-using ZmsStudio.Core.ZMusic;
+using ZMuse.Core.ZMusic;
 
-namespace ZmsStudio.App.Editor;
+namespace ZMuse.App.Editor;
 
 /// <summary>
 /// 再生中のトラックごとのハイライト表示項目。

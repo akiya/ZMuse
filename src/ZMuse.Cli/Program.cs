@@ -1,5 +1,5 @@
 using System.Text;
-using ZmsStudio.Core.ZMusic;
+using ZMuse.Core.ZMusic;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 

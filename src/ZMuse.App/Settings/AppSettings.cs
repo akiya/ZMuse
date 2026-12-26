@@ -1,16 +1,16 @@
 using System.IO;
 using System.Text.Json;
 
-namespace ZmsStudio.App.Settings;
+namespace ZMuse.App.Settings;
 
 /// <summary>
-/// ZmsStudio のユーザー設定。
+/// ZMuse のユーザー設定。
 /// </summary>
 public sealed class AppSettings
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ZmsStudio",
+        "ZMuse",
         "settings.json");
 
     /// <summary>ZMUSIC v2 の実行ファイル (ZMUSIC.X) パス。</summary>

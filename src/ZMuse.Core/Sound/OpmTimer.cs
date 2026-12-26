@@ -1,4 +1,4 @@
-namespace ZmsStudio.Core.Sound;
+namespace ZMuse.Core.Sound;
 
 /// <summary>
 /// OpmTimer の内部状態スナップショット（巻き戻しシーク用）。

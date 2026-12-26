@@ -12,12 +12,12 @@ using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Highlighting;
 using ICSharpCode.AvalonEdit.Highlighting.Xshd;
 using Microsoft.Win32;
-using ZmsStudio.App.Audio;
-using ZmsStudio.App.Editor;
-using ZmsStudio.App.Settings;
-using ZmsStudio.Core.ZMusic;
+using ZMuse.App.Audio;
+using ZMuse.App.Editor;
+using ZMuse.App.Settings;
+using ZMuse.Core.ZMusic;
 
-namespace ZmsStudio.App;
+namespace ZMuse.App;
 
 public partial class MainWindow : Window
 {
@@ -174,7 +174,7 @@ public partial class MainWindow : Window
         try
         {
             var asm = Assembly.GetExecutingAssembly();
-            using var stream = asm.GetManifestResourceStream("ZmsStudio.App.Editor.ZmsSyntaxHighlighting.xshd");
+            using var stream = asm.GetManifestResourceStream("ZMuse.App.Editor.ZmsSyntaxHighlighting.xshd");
             if (stream == null) return;
             using var reader = new XmlTextReader(stream);
             Editor.SyntaxHighlighting = HighlightingLoader.Load(reader, HighlightingManager.Instance);
@@ -708,7 +708,7 @@ public partial class MainWindow : Window
         MessageBox.Show(
             this,
             "ZMUSIC.X (Ver.2) のパスが設定されていません。\n環境設定から ZMUSIC.X を指定してください。",
-            "ZmsStudio",
+            "ZMuse",
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
         OnOpenSettings(this, new RoutedEventArgs());
@@ -1182,7 +1182,7 @@ public partial class MainWindow : Window
     {
         string name = string.IsNullOrEmpty(_currentFilePath) ? "無題.zms" : Path.GetFileName(_currentFilePath);
         string dirty = _isDirty ? " *" : string.Empty;
-        Title = $"{name}{dirty} - ZmsStudio (ZMUSIC v2)";
+        Title = $"{name}{dirty} - ZMuse (ZMUSIC v2)";
     }
 
     private bool ConfirmDiscardIfDirty()

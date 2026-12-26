@@ -1,7 +1,7 @@
 using NAudio.Wave;
-using ZmsStudio.Core.ZMusic;
+using ZMuse.Core.ZMusic;
 
-namespace ZmsStudio.App.Audio;
+namespace ZMuse.App.Audio;
 
 /// <summary>
 /// NAudio (WaveOutEvent) を用いて ZmsV2Engine の音声をリアルタイム再生するプレイヤー。

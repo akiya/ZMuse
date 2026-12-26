@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ZmsStudio.Core\ZmsStudio.Core.csproj" />
+    <ProjectReference Include="..\ZMuse.Core\ZMuse.Core.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 
-namespace ZmsStudio.App.Editor;
+namespace ZMuse.App.Editor;
 
 /// <summary>
 /// 1 チャンネル分の軽量リアルタイムピアノ鍵盤コントロール（C1〜B7 / MIDI 24〜107）。

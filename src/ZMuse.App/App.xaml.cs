@@ -1,7 +1,7 @@
 using System.Text;
 using System.Windows;
 
-namespace ZmsStudio.App;
+namespace ZMuse.App;
 
 public partial class App : Application
 {

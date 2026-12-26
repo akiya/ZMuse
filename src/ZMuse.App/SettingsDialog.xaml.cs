@@ -1,9 +1,9 @@
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
-using ZmsStudio.App.Settings;
+using ZMuse.App.Settings;
 
-namespace ZmsStudio.App;
+namespace ZMuse.App;
 
 public partial class SettingsDialog : Window
 {

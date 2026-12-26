@@ -8,5 +8,5 @@ Release/
 __pycache__/
 *.vcxproj.user
 
-ZMUSIC/
-work/
+/ZMUSIC/
+/work/
