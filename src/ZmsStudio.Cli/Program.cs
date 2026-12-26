@@ -161,6 +161,23 @@ if (verifyFixes)
                 short peak18 = buf18.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
                 Console.WriteLine($"    dq3_18 L134 Skip: Reached={r18.Reached}, audio={r18.ElapsedAudioSeconds:F2}s, wall={r18.ElapsedWallMilliseconds:F1}ms, 速度={r18.SpeedMultiplier:F1}x, 到達=0x{r18.FinalZmdOffset:X4}, 次1s peak={peak18}, snap={eng18.SnapshotCount}");
             }
+
+            // 連符トレース検証: dq3_18.zms L149 ({cfa<cfc>af...}1) にマップされた ZMD バイトが {} 内の各音符を指すことを確認
+            var trk2 = cr18.ZmdInfo.Tracks[1];
+            var l149Tokens = new List<string>();
+            for (int off = trk2.DataOffset; off < trk2.DataOffset + trk2.DataLength && l149Tokens.Count < 18; off++)
+            {
+                if (cr18.SourceMap.TryGetSourceLocation(off, out var loc, trk2.DataOffset) && loc.Line == 149)
+                {
+                    var hr = cr18.SourceMap.GetHighlightRange(loc);
+                    string lineText = cr18.SourceMap.GetLineText(149);
+                    string tok = (hr.CharStartInLine >= 0 && hr.CharStartInLine + hr.CharLength <= lineText.Length)
+                        ? lineText.Substring(hr.CharStartInLine, hr.CharLength)
+                        : "?";
+                    l149Tokens.Add($"[{tok}]");
+                }
+            }
+            Console.WriteLine($"  dq3_18 L149 連符マップ先頭18バイト: {string.Join("", l149Tokens)}");
         }
     }
 
