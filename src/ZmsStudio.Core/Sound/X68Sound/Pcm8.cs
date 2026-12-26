@@ -289,20 +289,16 @@ namespace MDSound.NX68Sound
         // -2047<<(4+4) <= InpPcm <= +2047<<(4+4)
         private void pcm16_2pcm(int pcm16)
         {
-            Pcm += pcm16 - Pcm16Prev;
+            Pcm = pcm16;
             Pcm16Prev = pcm16;
 
-
-            if ((uint)(Pcm + MAXPCMVAL) > (uint)(MAXPCMVAL * 2))
+            if (Pcm > MAXPCMVAL)
             {
-                if ((int)(Pcm + MAXPCMVAL) >= (int)(MAXPCMVAL * 2))
-                {
-                    Pcm = MAXPCMVAL;
-                }
-                else
-                {
-                    Pcm = -MAXPCMVAL;
-                }
+                Pcm = MAXPCMVAL;
+            }
+            else if (Pcm < -MAXPCMVAL)
+            {
+                Pcm = -MAXPCMVAL;
             }
 
             InpPcm = (Pcm & -4)//(int)0xFFFFFFFC) 
@@ -336,7 +332,7 @@ namespace MDSound.NX68Sound
                         AdpcmReg = 0xC7;    // ADPCM 停止
                         return -2147483648;// 0x80000000;
                     }
-                    pcm16_2pcm((int)(short)((dataH << 8) | dataL)); // OutPcm に値が入る
+                    pcm16_2pcm(((int)(short)((dataH << 8) | dataL)) >> 4); // 16bit Signed PCM -> 12bitレンジ
                 }
                 else if (PcmKind == 6)
                 {   // 8bitPCM
@@ -348,7 +344,7 @@ namespace MDSound.NX68Sound
                         AdpcmReg = 0xC7;    // ADPCM 停止
                         return -2147483648;// 0x80000000;
                     }
-                    pcm16_2pcm((int)(char)data);    // InpPcm に値が入る
+                    pcm16_2pcm(((int)(sbyte)data) << 4);    // 8bit Signed PCM -> 12bitレンジ（C# の (char) は符号なしなので (sbyte) を使用）
                 }
                 else
                 {
@@ -407,7 +403,7 @@ namespace MDSound.NX68Sound
                         AdpcmReg = 0xC7;    // ADPCM 停止
                         return -2147483648;// 0x80000000;
                     }
-                    pcm16_2pcm((int)(short)((dataH << 8) | dataL)); // OutPcm に値が入る
+                    pcm16_2pcm(((int)(short)((dataH << 8) | dataL)) >> 4); // 16bit Signed PCM -> 12bitレンジ
                 }
                 else if (PcmKind == 6)
                 {   // 8bitPCM
@@ -419,7 +415,7 @@ namespace MDSound.NX68Sound
                         AdpcmReg = 0xC7;    // ADPCM 停止
                         return -2147483648;// 0x80000000;
                     }
-                    pcm16_2pcm((int)(char)data);    // InpPcm に値が入る
+                    pcm16_2pcm(((int)(sbyte)data) << 4);    // 8bit Signed PCM -> 12bitレンジ（C# の (char) は符号なしなので (sbyte) を使用）
                 }
                 else
                 {

@@ -32,6 +32,8 @@
         <Separator />
         <MenuItem Header="5秒戻る(_B)" InputGestureText="Ctrl+Left" Click="OnSeekBack5Click" />
         <MenuItem Header="5秒進む(_F)" InputGestureText="Ctrl+Right" Click="OnSeekForward5Click" />
+        <Separator />
+        <MenuItem Header="鍵盤モニター(_M)..." Click="OnOpenKeyboardMonitorClick" />
       </MenuItem>
       <MenuItem Header="設定(_T)">
         <MenuItem Header="環境設定..." Click="OnOpenSettings" />
@@ -93,6 +95,7 @@
                   Unchecked="OnAutoScrollChanged" />
 
         <Button Content="WAV出力" Click="OnExportWav" Margin="10,1,2,1" ToolTip="現在の曲を WAV ファイルへ書き出し" />
+        <Button Content="鍵盤" Click="OnOpenKeyboardMonitorClick" Margin="4,1,2,1" ToolTip="各パートのリアルタイム鍵盤モニターを表示" />
       </WrapPanel>
     </Border>
 
@@ -138,7 +141,7 @@
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="4" />
-          <ColumnDefinition Width="228" MinWidth="180" />
+          <ColumnDefinition Width="268" MinWidth="210" />
         </Grid.ColumnDefinitions>
 
         <!-- AvalonEdit エディタ -->
@@ -174,8 +177,8 @@
       <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="#3E3E42" />
 
       <!-- 下段: エラー一覧 & コンパイルログ -->
-      <TabControl x:Name="BottomTabs" Grid.Row="2" Background="#1E1E1E" BorderBrush="#3E3E42" Foreground="#EAEAEA">
-        <TabItem x:Name="TabErrors" Header="エラー一覧 (0)" Background="#2D2D30" Foreground="#EAEAEA">
+      <TabControl x:Name="BottomTabs" Grid.Row="2">
+        <TabItem x:Name="TabErrors" Header="エラー一覧 (0)">
           <ListView x:Name="LstErrors"
                     Background="#1E1E1E"
                     Foreground="#EAEAEA"
@@ -190,7 +193,7 @@
             </ListView.View>
           </ListView>
         </TabItem>
-        <TabItem Header="コンパイルログ" Background="#2D2D30" Foreground="#EAEAEA">
+        <TabItem Header="コンパイルログ">
           <TextBox x:Name="TxtLog"
                    IsReadOnly="True"
                    Background="#1E1E1E"

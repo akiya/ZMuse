@@ -146,6 +146,14 @@ public sealed class ZmsAudioPlayer : IDisposable
         return _engine.GetTrackStates();
     }
 
+    /// <summary>
+    /// FM 1〜8ch / PCM8 1〜8ch の計 16 チャンネル分のリアルタイム発音モニタ状態を取得する。
+    /// </summary>
+    public ChannelMonitorState[] GetChannelMonitorStates()
+    {
+        return _engine.GetChannelMonitorStates();
+    }
+
     private void OnWaveOutStopped(object? sender, StoppedEventArgs e)
     {
         bool shouldNotify = false;

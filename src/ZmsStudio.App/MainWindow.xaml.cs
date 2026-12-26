@@ -21,11 +21,42 @@ namespace ZmsStudio.App;
 public partial class MainWindow : Window
 {
     private static readonly Encoding Sjis = Encoding.GetEncoding(932);
+    private const double MeterMaxWidth = 38.0;
+
+    private static readonly SolidColorBrush ActiveNameBrush;
+    private static readonly SolidColorBrush MutedNameBrush;
+    private static readonly SolidColorBrush TraceBgBrush;
+    private static readonly SolidColorBrush TransparentBrush;
+    private static readonly SolidColorBrush ToggleOffBg;
+    private static readonly SolidColorBrush ToggleOffFg;
+    private static readonly SolidColorBrush MuteOnBg;
+    private static readonly SolidColorBrush SoloOnBg;
+
+    static MainWindow()
+    {
+        ActiveNameBrush = new SolidColorBrush(Color.FromRgb(0xEA, 0xEA, 0xEA));
+        ActiveNameBrush.Freeze();
+        MutedNameBrush = new SolidColorBrush(Color.FromRgb(0x5E, 0x5E, 0x66));
+        MutedNameBrush.Freeze();
+        TraceBgBrush = new SolidColorBrush(Color.FromRgb(0x0E, 0x63, 0x9C));
+        TraceBgBrush.Freeze();
+        TransparentBrush = Brushes.Transparent;
+        ToggleOffBg = new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30));
+        ToggleOffBg.Freeze();
+        ToggleOffFg = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7));
+        ToggleOffFg.Freeze();
+        MuteOnBg = new SolidColorBrush(Color.FromRgb(0xA3, 0x2C, 0x2C));
+        MuteOnBg.Freeze();
+        SoloOnBg = new SolidColorBrush(Color.FromRgb(0xC7, 0x78, 0x00));
+        SoloOnBg.Freeze();
+    }
 
     private readonly AppSettings _settings;
     private readonly ZmsAudioPlayer _player = new();
     private readonly PlaybackHighlightRenderer _highlightRenderer;
     private readonly DispatcherTimer _uiTimer;
+
+    private KeyboardWindow? _keyboardWindow;
 
     private string _currentFilePath = string.Empty;
     private bool _isDirty;
@@ -34,18 +65,31 @@ public partial class MainWindow : Window
 
     private CompileResult? _lastCompile;
 
-    // チャンネル Mute / Solo 状態（FM 8ch + PCM8 8ch）
+    // チャンネル Mute / Solo / 使用有無状態（FM 0..7, PCM8 8..15）
     private readonly bool[] _fmMute = new bool[8];
     private readonly bool[] _fmSolo = new bool[8];
     private readonly bool[] _pcmMute = new bool[8];
     private readonly bool[] _pcmSolo = new bool[8];
+    private readonly bool[] _effectiveMuted = new bool[16];
+    private readonly bool[] _usedChannels = new bool[16];
+
+    // 現在トレース中のチャンネルスロット（0..7: FM1..8, 8..15: PCM1..8, null: 先頭自動）
+    private int? _traceChannelSlot;
+    private int _activeTraceSlot = -1;
 
     private sealed class ChannelRowUi
     {
+        public required Grid RowRoot { get; init; }
+        public required Border NameBg { get; init; }
+        public required TextBlock NameText { get; init; }
         public required ToggleButton MuteButton { get; init; }
         public required ToggleButton SoloButton { get; init; }
+        public required Border MeterFill { get; init; }
         public required TextBlock LineText { get; init; }
         public int LastLine { get; set; }
+        public int LastColumn { get; set; } = 1;
+        public int LastKeyOnSerial { get; set; }
+        public float Level { get; set; }
     }
 
     private readonly ChannelRowUi[] _fmRows = new ChannelRowUi[8];
@@ -65,17 +109,21 @@ public partial class MainWindow : Window
         Editor.TextArea.TextView.BackgroundRenderers.Add(_highlightRenderer);
         Editor.TextArea.Caret.PositionChanged += OnCaretPositionChanged;
 
-        // チャンネル Mute / Solo パネルを構築
+        // チャンネル Mute / Solo / レベルメーター パネルを構築
         BuildChannelPanel();
+        ApplyUsedChannelStyles();
 
         // 設定値を反映
         Editor.FontSize = _settings.FontSize;
         ChkPcm8Poly.IsChecked = _settings.Pcm8PolyMode;
         ChkAutoScroll.IsChecked = _settings.AutoScrollFollow;
 
-        // プレイヤーイベント
+        // プレイヤー終了イベント
         _player.PlaybackEnded += (_, _) => Dispatcher.BeginInvoke(() =>
         {
+            Editor.IsReadOnly = false;
+            _activeTraceSlot = -1;
+            UpdateTraceHighlightVisual();
             TxtStatus.Text = "停止";
             _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
             Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
@@ -123,27 +171,25 @@ public partial class MainWindow : Window
     {
         ChannelPanel.Children.Clear();
 
-        var fmHeader = new TextBlock
+        ChannelPanel.Children.Add(new TextBlock
         {
             Text = "FM 音源 (YM2151)",
             Foreground = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7)),
             FontSize = 11,
             Margin = new Thickness(0, 0, 0, 3)
-        };
-        ChannelPanel.Children.Add(fmHeader);
+        });
         for (int i = 0; i < 8; i++)
         {
             _fmRows[i] = CreateChannelRow($"FM{i + 1}", i, isPcm: false);
         }
 
-        var pcmHeader = new TextBlock
+        ChannelPanel.Children.Add(new TextBlock
         {
             Text = "PCM8 (ADPCM)",
             Foreground = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7)),
             FontSize = 11,
             Margin = new Thickness(0, 10, 0, 3)
-        };
-        ChannelPanel.Children.Add(pcmHeader);
+        });
         for (int i = 0; i < 8; i++)
         {
             _pcmRows[i] = CreateChannelRow($"PCM{i + 1}", i, isPcm: true);
@@ -152,11 +198,14 @@ public partial class MainWindow : Window
 
     private ChannelRowUi CreateChannelRow(string label, int ch, bool isPcm)
     {
+        int slot = isPcm ? 8 + ch : ch;
+
         var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(50) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MeterMaxWidth + 6) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var badge = new Border
@@ -170,18 +219,26 @@ public partial class MainWindow : Window
         Grid.SetColumn(badge, 0);
         grid.Children.Add(badge);
 
-        var nameBtn = new TextBlock
+        var nameText = new TextBlock
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
             FontFamily = new FontFamily("Consolas"),
             FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xEA, 0xEA, 0xEA)),
-            Cursor = Cursors.Hand,
-            ToolTip = "クリックして現在の演奏行へジャンプ"
+            Foreground = ActiveNameBrush
         };
-        Grid.SetColumn(nameBtn, 1);
-        grid.Children.Add(nameBtn);
+        var nameBg = new Border
+        {
+            CornerRadius = new CornerRadius(2),
+            Padding = new Thickness(3, 1, 3, 1),
+            Margin = new Thickness(0, 0, 2, 0),
+            Background = TransparentBrush,
+            Cursor = Cursors.Hand,
+            ToolTip = "クリックしてこのチャンネルをトレース（演奏中）／行へジャンプ",
+            Child = nameText
+        };
+        Grid.SetColumn(nameBg, 1);
+        grid.Children.Add(nameBg);
 
         var muteBtn = new ToggleButton
         {
@@ -215,6 +272,30 @@ public partial class MainWindow : Window
         Grid.SetColumn(soloBtn, 3);
         grid.Children.Add(soloBtn);
 
+        var meterBg = new Border
+        {
+            Width = MeterMaxWidth,
+            Height = 7,
+            Background = ToggleOffBg,
+            CornerRadius = new CornerRadius(2),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var meterFill = new Border
+        {
+            Width = 0,
+            Height = 7,
+            CornerRadius = new CornerRadius(2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new LinearGradientBrush(
+                Color.FromRgb(0x4C, 0xAF, 0x50),
+                Color.FromRgb(0xFF, 0xEB, 0x3B),
+                0)
+        };
+        meterBg.Child = meterFill;
+        Grid.SetColumn(meterBg, 4);
+        grid.Children.Add(meterBg);
+
         var lineTxt = new TextBlock
         {
             Text = "-",
@@ -222,28 +303,109 @@ public partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             FontFamily = new FontFamily("Consolas"),
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7)),
+            Foreground = ToggleOffFg,
             Cursor = Cursors.Hand
         };
-        Grid.SetColumn(lineTxt, 4);
+        Grid.SetColumn(lineTxt, 5);
         grid.Children.Add(lineTxt);
 
         var rowUi = new ChannelRowUi
         {
+            RowRoot = grid,
+            NameBg = nameBg,
+            NameText = nameText,
             MuteButton = muteBtn,
             SoloButton = soloBtn,
+            MeterFill = meterFill,
             LineText = lineTxt
         };
 
-        void JumpHandler(object sender, MouseButtonEventArgs e)
+        void ClickHandler(object sender, MouseButtonEventArgs e)
         {
-            if (rowUi.LastLine >= 1) JumpToLine(rowUi.LastLine);
+            if (!_usedChannels[slot] && _lastCompile?.ZmdInfo != null)
+            {
+                return;
+            }
+            if (_player.IsPlaying)
+            {
+                _traceChannelSlot = slot;
+                _activeTraceSlot = slot;
+                UpdateTraceHighlightVisual();
+                if (rowUi.LastLine >= 1)
+                {
+                    ScrollAndMoveCaret(rowUi.LastLine, rowUi.LastColumn);
+                }
+            }
+            else if (rowUi.LastLine >= 1)
+            {
+                JumpToLine(rowUi.LastLine);
+            }
         }
-        nameBtn.MouseLeftButtonDown += JumpHandler;
-        lineTxt.MouseLeftButtonDown += JumpHandler;
+        nameBg.MouseLeftButtonDown += ClickHandler;
+        lineTxt.MouseLeftButtonDown += ClickHandler;
 
         ChannelPanel.Children.Add(grid);
         return rowUi;
+    }
+
+    private ChannelRowUi GetRowBySlot(int slot) => slot < 8 ? _fmRows[slot] : _pcmRows[slot - 8];
+
+    private void UpdateTraceHighlightVisual()
+    {
+        bool playing = _player.IsPlaying;
+        for (int s = 0; s < 16; s++)
+        {
+            var row = GetRowBySlot(s);
+            bool isTracing = playing && s == _activeTraceSlot;
+            row.NameBg.Background = isTracing ? TraceBgBrush : TransparentBrush;
+        }
+    }
+
+    private void UpdateUsedChannels(ZmdInfo? zmdInfo)
+    {
+        Array.Clear(_usedChannels);
+        if (zmdInfo != null)
+        {
+            foreach (var trk in zmdInfo.Tracks)
+            {
+                int slot = MapChannelLabelToSlot(trk.ChannelLabel);
+                if (slot >= 0 && slot < 16)
+                {
+                    _usedChannels[slot] = true;
+                }
+            }
+        }
+        ApplyUsedChannelStyles();
+    }
+
+    private void ApplyUsedChannelStyles()
+    {
+        bool hasSong = _lastCompile?.ZmdInfo != null;
+        for (int s = 0; s < 16; s++)
+        {
+            var row = GetRowBySlot(s);
+            row.RowRoot.Opacity = (!hasSong || _usedChannels[s]) ? 1.0 : 0.35;
+        }
+    }
+
+    private static int MapChannelLabelToSlot(string label)
+    {
+        if (label.StartsWith("FM", StringComparison.Ordinal) &&
+            int.TryParse(label[2..], out int fmCh) && fmCh >= 1 && fmCh <= 8)
+        {
+            return fmCh - 1;
+        }
+        if (label.StartsWith("PCM8-", StringComparison.Ordinal) &&
+            int.TryParse(label[5..], out int pcmCh) && pcmCh >= 1 && pcmCh <= 8)
+        {
+            return 8 + (pcmCh - 1);
+        }
+        if (label.StartsWith("PCM", StringComparison.OrdinalIgnoreCase) ||
+            label.StartsWith("ADPCM", StringComparison.OrdinalIgnoreCase))
+        {
+            return 8;
+        }
+        return -1;
     }
 
     private void ApplyMuteSoloStates()
@@ -256,26 +418,20 @@ public partial class MainWindow : Window
         {
             effectiveFm[i] = anySolo ? !_fmSolo[i] : _fmMute[i];
             effectivePcm[i] = anySolo ? !_pcmSolo[i] : _pcmMute[i];
+            _effectiveMuted[i] = effectiveFm[i];
+            _effectiveMuted[8 + i] = effectivePcm[i];
 
-            _fmRows[i].MuteButton.Background = _fmMute[i]
-                ? new SolidColorBrush(Color.FromRgb(0xA3, 0x2C, 0x2C))
-                : new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30));
-            _fmRows[i].MuteButton.Foreground = _fmMute[i] ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7));
+            _fmRows[i].MuteButton.Background = _fmMute[i] ? MuteOnBg : ToggleOffBg;
+            _fmRows[i].MuteButton.Foreground = _fmMute[i] ? Brushes.White : ToggleOffFg;
+            _fmRows[i].SoloButton.Background = _fmSolo[i] ? SoloOnBg : ToggleOffBg;
+            _fmRows[i].SoloButton.Foreground = _fmSolo[i] ? Brushes.White : ToggleOffFg;
+            _fmRows[i].NameText.Foreground = effectiveFm[i] ? MutedNameBrush : ActiveNameBrush;
 
-            _fmRows[i].SoloButton.Background = _fmSolo[i]
-                ? new SolidColorBrush(Color.FromRgb(0xC7, 0x78, 0x00))
-                : new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30));
-            _fmRows[i].SoloButton.Foreground = _fmSolo[i] ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7));
-
-            _pcmRows[i].MuteButton.Background = _pcmMute[i]
-                ? new SolidColorBrush(Color.FromRgb(0xA3, 0x2C, 0x2C))
-                : new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30));
-            _pcmRows[i].MuteButton.Foreground = _pcmMute[i] ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7));
-
-            _pcmRows[i].SoloButton.Background = _pcmSolo[i]
-                ? new SolidColorBrush(Color.FromRgb(0xC7, 0x78, 0x00))
-                : new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x30));
-            _pcmRows[i].SoloButton.Foreground = _pcmSolo[i] ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xA7));
+            _pcmRows[i].MuteButton.Background = _pcmMute[i] ? MuteOnBg : ToggleOffBg;
+            _pcmRows[i].MuteButton.Foreground = _pcmMute[i] ? Brushes.White : ToggleOffFg;
+            _pcmRows[i].SoloButton.Background = _pcmSolo[i] ? SoloOnBg : ToggleOffBg;
+            _pcmRows[i].SoloButton.Foreground = _pcmSolo[i] ? Brushes.White : ToggleOffFg;
+            _pcmRows[i].NameText.Foreground = effectivePcm[i] ? MutedNameBrush : ActiveNameBrush;
         }
 
         _player.SetChannelMutes(effectiveFm, effectivePcm);
@@ -305,11 +461,52 @@ public partial class MainWindow : Window
         TxtSpeed.Text = $"{_player.PlaybackSpeed:0.0}x";
         TxtSnapshots.Text = $"Snap: {_player.SnapshotCount}";
 
-        if (!_player.IsPlaying) return;
+        bool playing = _player.IsPlaying;
+        ChannelMonitorState[]? monitorStates = playing ? _player.GetChannelMonitorStates() : null;
+
+        // 簡易レベルメーターの更新（再生中・停止直後の減衰含む）
+        for (int s = 0; s < 16; s++)
+        {
+            var row = GetRowBySlot(s);
+            if (monitorStates != null)
+            {
+                var ms = monitorStates[s];
+                if (ms.KeyOnSerial != row.LastKeyOnSerial)
+                {
+                    row.LastKeyOnSerial = ms.KeyOnSerial;
+                    row.Level = Math.Max(row.Level, Math.Clamp(ms.Velocity, 0.35f, 1.0f));
+                }
+                else
+                {
+                    row.Level *= ms.IsKeyOn ? 0.93f : 0.84f;
+                }
+            }
+            else
+            {
+                row.Level *= 0.80f;
+            }
+            if (row.Level < 0.02f) row.Level = 0;
+            row.MeterFill.Width = MeterMaxWidth * row.Level;
+        }
+
+        // 鍵盤モニターウィンドウが開いていれば同期更新
+        if (_keyboardWindow != null && _keyboardWindow.IsVisible)
+        {
+            _keyboardWindow.UpdateStates(monitorStates, _effectiveMuted, _usedChannels);
+        }
+
+        if (!playing)
+        {
+            if (_activeTraceSlot != -1)
+            {
+                _activeTraceSlot = -1;
+                UpdateTraceHighlightVisual();
+            }
+            return;
+        }
 
         var states = _player.GetTrackStates();
         var entries = new List<TrackHighlightEntry>(states.Count);
-        int firstFollowLine = -1;
 
         for (int i = 0; i < 8; i++)
         {
@@ -317,36 +514,46 @@ public partial class MainWindow : Window
             _pcmRows[i].LineText.Text = "-";
         }
 
+        int followLine = -1;
+        int followCol = 1;
+        int followSlot = -1;
+        int firstActiveLine = -1;
+        int firstActiveCol = 1;
+        int firstActiveSlot = -1;
+
         foreach (var st in states)
         {
             bool isPcm = st.ChannelLabel.StartsWith("PCM", StringComparison.OrdinalIgnoreCase) ||
                          st.ChannelLabel.StartsWith("ADPCM", StringComparison.OrdinalIgnoreCase);
+            int slot = MapChannelLabelToSlot(st.ChannelLabel);
 
-            // 右パネルの行番号表示を更新
             if (st.Location.HasValue)
             {
                 int lineNo = st.Location.Value.Line;
-                if (firstFollowLine < 0 && st.Status == 0)
+                int colNo = st.Range.HasValue ? st.Range.Value.CharStartInLine + 1 : 1;
+
+                if (slot >= 0 && slot < 16)
                 {
-                    firstFollowLine = lineNo;
+                    var row = GetRowBySlot(slot);
+                    row.LineText.Text = $"L{lineNo}";
+                    row.LastLine = lineNo;
+                    row.LastColumn = colNo;
                 }
 
-                if (st.ChannelLabel.StartsWith("FM", StringComparison.Ordinal) &&
-                    int.TryParse(st.ChannelLabel[2..], out int fmCh) && fmCh >= 1 && fmCh <= 8)
+                if (st.Status == 0)
                 {
-                    _fmRows[fmCh - 1].LineText.Text = $"L{lineNo}";
-                    _fmRows[fmCh - 1].LastLine = lineNo;
-                }
-                else if (st.ChannelLabel.StartsWith("PCM8-", StringComparison.Ordinal) &&
-                         int.TryParse(st.ChannelLabel[5..], out int pcmCh) && pcmCh >= 1 && pcmCh <= 8)
-                {
-                    _pcmRows[pcmCh - 1].LineText.Text = $"L{lineNo}";
-                    _pcmRows[pcmCh - 1].LastLine = lineNo;
-                }
-                else if (isPcm)
-                {
-                    _pcmRows[0].LineText.Text = $"L{lineNo}";
-                    _pcmRows[0].LastLine = lineNo;
+                    if (firstActiveLine < 0)
+                    {
+                        firstActiveLine = lineNo;
+                        firstActiveCol = colNo;
+                        firstActiveSlot = slot;
+                    }
+                    if (_traceChannelSlot.HasValue && slot == _traceChannelSlot.Value)
+                    {
+                        followLine = lineNo;
+                        followCol = colNo;
+                        followSlot = slot;
+                    }
                 }
             }
 
@@ -356,22 +563,47 @@ public partial class MainWindow : Window
             }
         }
 
+        // 指定トレース対象がなければ先頭のアクティブトラックを自動追従
+        if (followLine < 0 && firstActiveLine >= 1)
+        {
+            followLine = firstActiveLine;
+            followCol = firstActiveCol;
+            followSlot = firstActiveSlot;
+        }
+
+        if (_activeTraceSlot != followSlot)
+        {
+            _activeTraceSlot = followSlot;
+            UpdateTraceHighlightVisual();
+        }
+
         _highlightRenderer.UpdateHighlights(entries);
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
 
-        if (_settings.AutoScrollFollow && firstFollowLine >= 1 && firstFollowLine <= Editor.Document.LineCount)
+        if (_settings.AutoScrollFollow && followLine >= 1 && followLine <= Editor.Document.LineCount)
         {
             var tv = Editor.TextArea.TextView;
             if (tv.VisualLinesValid && tv.VisualLines.Count > 0)
             {
                 int top = tv.VisualLines[0].FirstDocumentLine.LineNumber;
                 int bottom = tv.VisualLines[^1].LastDocumentLine.LineNumber;
-                if (firstFollowLine < top || firstFollowLine > bottom)
+                if (followLine < top || followLine > bottom)
                 {
-                    Editor.ScrollToLine(firstFollowLine);
+                    // スクロール時にカーソルも追従行へ移動し、カーソル操作時のガタつきを防止する
+                    ScrollAndMoveCaret(followLine, followCol);
                 }
             }
         }
+    }
+
+    private void ScrollAndMoveCaret(int line1Based, int col1Based)
+    {
+        if (line1Based < 1 || line1Based > Editor.Document.LineCount) return;
+        var docLine = Editor.Document.GetLineByNumber(line1Based);
+        int col = Math.Clamp(col1Based, 1, docLine.Length + 1);
+        Editor.TextArea.Caret.Line = line1Based;
+        Editor.TextArea.Caret.Column = col;
+        Editor.ScrollToLine(line1Based);
     }
 
     private bool EnsureZmusicV2Exists()
@@ -419,6 +651,7 @@ public partial class MainWindow : Window
         TabErrors.Header = $"エラー一覧 ({res.Errors.Count})";
         _highlightRenderer.UpdateErrorLines(res.Errors.Select(e => e.Line));
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
+        UpdateUsedChannels(res.ZmdInfo);
 
         if (res.Success)
         {
@@ -470,8 +703,24 @@ public partial class MainWindow : Window
                 {
                     startTrk = trkIdx;
                     startOff = zmdOff;
+                    int slot = MapChannelLabelToSlot(cr.ZmdInfo.Tracks[trkIdx].ChannelLabel);
+                    if (slot >= 0) _traceChannelSlot = slot;
                 }
             }
+        }
+
+        // トレース対象が未使用チャンネルのままになっていたらリセット
+        if (_traceChannelSlot.HasValue && !_usedChannels[_traceChannelSlot.Value])
+        {
+            _traceChannelSlot = null;
+        }
+
+        // レベルメーターのシリアル番号をリセット
+        for (int s = 0; s < 16; s++)
+        {
+            var row = GetRowBySlot(s);
+            row.LastKeyOnSerial = 0;
+            row.Level = 0;
         }
 
         try
@@ -484,6 +733,8 @@ public partial class MainWindow : Window
                 _settings.Pcm8PolyMode,
                 startTrk,
                 startOff);
+            // 再生中は文字入力・改行によるハイライトズレを防ぐため読み取り専用にする
+            Editor.IsReadOnly = true;
             ApplyMuteSoloStates();
             TxtStatus.Text = fromCaret && startTrk >= 0
                 ? $"再生中 (Trk{startTrk + 1} カーソル位置から)"
@@ -491,6 +742,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            Editor.IsReadOnly = false;
             MessageBox.Show(this, $"再生の開始に失敗しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
             TxtStatus.Text = "再生失敗";
         }
@@ -499,6 +751,9 @@ public partial class MainWindow : Window
     private void OnStopClick(object sender, RoutedEventArgs e)
     {
         _player.Stop();
+        Editor.IsReadOnly = false;
+        _activeTraceSlot = -1;
+        UpdateTraceHighlightVisual();
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
         TxtStatus.Text = "停止";
@@ -522,6 +777,20 @@ public partial class MainWindow : Window
         {
             string dir = deltaSeconds < 0 ? "戻る" : "進む";
             TxtStatus.Text = $"{Math.Abs(deltaSeconds):0}秒{dir} → {FormatTime(res.ActualSeconds)} ({res.ElapsedWallMilliseconds:0}ms)";
+        }
+    }
+
+    private void OnOpenKeyboardMonitorClick(object sender, RoutedEventArgs e)
+    {
+        if (_keyboardWindow == null || !_keyboardWindow.IsLoaded)
+        {
+            _keyboardWindow = new KeyboardWindow { Owner = this };
+            _keyboardWindow.Closed += (_, _) => _keyboardWindow = null;
+            _keyboardWindow.Show();
+        }
+        else
+        {
+            _keyboardWindow.Activate();
         }
     }
 
@@ -681,8 +950,11 @@ public partial class MainWindow : Window
     private void OnNewFile(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDiscardIfDirty()) return;
-        _player.Stop();
+        OnStopClick(sender, e);
         _currentFilePath = string.Empty;
+        _lastCompile = null;
+        _traceChannelSlot = null;
+        UpdateUsedChannels(null);
         _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
         SetEditorText(GetInitialTemplate(), markClean: true);
@@ -707,10 +979,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            _player.Stop();
+            OnStopClick(this, new RoutedEventArgs());
             byte[] bytes = File.ReadAllBytes(path);
             string text = Sjis.GetString(bytes);
             _currentFilePath = Path.GetFullPath(path);
+            _lastCompile = null;
+            _traceChannelSlot = null;
+            UpdateUsedChannels(null);
             _settings.LastOpenedFile = _currentFilePath;
             _settings.Save();
             _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
@@ -841,6 +1116,7 @@ public partial class MainWindow : Window
             return;
         }
         _uiTimer.Stop();
+        _keyboardWindow?.Close();
         _player.Dispose();
     }
 

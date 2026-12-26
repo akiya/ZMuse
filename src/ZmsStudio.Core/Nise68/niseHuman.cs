@@ -32,6 +32,7 @@ namespace MDPlayer.Driver.ZMS.nise68
         private Action[] tblFEFunc = new Action[256];
         
         public Action<string> OnConsolePrint;
+        public Action<byte[]> OnConsolePrintBytes;
         public Action<string, uint, uint> OnFileRead;
         public Action<string, uint, uint> OnFileWrite;
 
@@ -399,6 +400,7 @@ namespace MDPlayer.Driver.ZMS.nise68
         private void exit()
         {
             Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF00 exit");
+            FlushConsoleBuf();
 
             programTerminate = true;
             returnCode = (int)0;
@@ -408,8 +410,10 @@ namespace MDPlayer.Driver.ZMS.nise68
         private void FlushConsoleBuf()
         {
             if (consoleTextBuf.Count == 0) return;
-            string s = enc.GetStringFromSjisArray(consoleTextBuf.ToArray());
+            byte[] raw = consoleTextBuf.ToArray();
             consoleTextBuf.Clear();
+            OnConsolePrintBytes?.Invoke(raw);
+            string s = enc.GetStringFromSjisArray(raw);
             OnConsolePrint?.Invoke(s);
             Log.Write(LogLevel.Information, s.Replace("{", "{{").Replace("}", "}}"));
         }
@@ -446,8 +450,10 @@ namespace MDPlayer.Driver.ZMS.nise68
                 msg.Add(b);
                 cnt++;
             } while (true);
-            string text = enc.GetStringFromSjisArray(msg.ToArray());
+            byte[] raw = msg.ToArray();
             FlushConsoleBuf();
+            OnConsolePrintBytes?.Invoke(raw);
+            string text = enc.GetStringFromSjisArray(raw);
             OnConsolePrint?.Invoke(text);
             text = text.Replace("{", "{{");
             text = text.Replace("}", "}}");
@@ -489,7 +495,9 @@ namespace MDPlayer.Driver.ZMS.nise68
                 cnt++;
             } while (true);
             FlushConsoleBuf();
-            string text = enc.GetStringFromSjisArray(msg.ToArray());
+            byte[] raw = msg.ToArray();
+            OnConsolePrintBytes?.Invoke(raw);
+            string text = enc.GetStringFromSjisArray(raw);
             OnConsolePrint?.Invoke(text);
             Log.Write(LogLevel.Information, text.Replace("{", "{{").Replace("}", "}}"));//通常のコンソール出力
         }
@@ -1088,6 +1096,7 @@ namespace MDPlayer.Driver.ZMS.nise68
         private void exit2()
         {
             Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF4C exit2");
+            FlushConsoleBuf();
             UInt16 rc = mem.PeekW(reg.A[7] + 0);
 
             programTerminate = true;

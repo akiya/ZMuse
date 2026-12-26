@@ -32,6 +32,75 @@ var targets = new (string Name, string RelPath, bool PolyMode, string WavName)[]
     ("AB2_City202", @"ZMUSIC\Sample\AB2_CITY\AB2_City202.ZMS", false, "ab2_city202.wav"),
 };
 
+bool verifyFixes = args.Contains("--verify-fixes");
+if (verifyFixes)
+{
+    Console.WriteLine("[検証] TQ35_P8.ZMS (8bit Signed PCM) & コンソールログ整形 & チャンネルモニタ状態");
+    string tqPath = @"D:\Project\ZMusic\work\1\PCM8\TQ35_P8.ZMS";
+    if (File.Exists(tqPath))
+    {
+        var cr = ZmsV2Engine.Compile(tqPath, zmusicX);
+        Console.WriteLine($"  TQ35_P8 Compile: Success={cr.Success}, ZMD={cr.ZmdBytes.Length} bytes, Errors={cr.Errors.Count}");
+        Console.WriteLine($"  ESC残存={cr.ConsoleOutput.Contains('\x1B')}, ログ:");
+        foreach (var l in cr.ConsoleOutput.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (!string.IsNullOrWhiteSpace(l)) Console.WriteLine($"    | {l}");
+        }
+
+        if (cr.Success && cr.ZmdInfo != null)
+        {
+            string outWav = Path.Combine(workDir, "tq35_p8_test.wav");
+            using var eng = new ZmsV2Engine();
+            eng.LoadAndPlay(cr.ZmdBytes, Path.GetDirectoryName(tqPath)!, zmusicX, cr.SourceMap, false, 44100);
+            short[] buf = new short[44100 * 2];
+            short peak = 0;
+            using (var fs = File.Create(outWav))
+            using (var bw = new BinaryWriter(fs))
+            {
+                WriteWavHeader(bw, 44100, 2, 16, 44100 * 10);
+                for (int s = 0; s < 10; s++)
+                {
+                    eng.RenderSamples(buf, 44100, 1.0);
+                    for (int i = 0; i < buf.Length; i++)
+                    {
+                        short abs = buf[i] == short.MinValue ? short.MaxValue : Math.Abs(buf[i]);
+                        if (abs > peak) peak = abs;
+                        bw.Write(buf[i]);
+                    }
+                    if (s == 1 || s == 3)
+                    {
+                        var ms = eng.GetChannelMonitorStates();
+                        var active = ms.Where(m => m.KeyOnSerial > 0).Select(m => $"{(m.IsPcm ? "PCM" : "FM")}{m.ChannelIndex + 1}(n={m.MidiNote},on={m.IsKeyOn},cnt={m.KeyOnSerial})");
+                        Console.WriteLine($"    t={s + 1}s monitor: {string.Join(", ", active)}");
+                    }
+                }
+            }
+            Console.WriteLine($"  TQ35_P8 WAV: {outWav} (peak={peak}, PCM8 KeyOn={eng.Pcm8KeyOnCount})");
+        }
+    }
+
+    string bfPath = Path.Combine(root, @"ZMUSIC\Sample\BF07_\BF07_.ZMS");
+    if (File.Exists(bfPath))
+    {
+        var cr = ZmsV2Engine.Compile(bfPath, zmusicX);
+        Console.WriteLine($"  BF07_ Compile: Success={cr.Success}, ESC残存={cr.ConsoleOutput.Contains('\x1B')}");
+        foreach (var l in cr.ConsoleOutput.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (!string.IsNullOrWhiteSpace(l)) Console.WriteLine($"    | {l}");
+        }
+        using var eng = new ZmsV2Engine();
+        eng.LoadAndPlay(cr.ZmdBytes, Path.GetDirectoryName(bfPath)!, zmusicX, cr.SourceMap, false, 44100);
+        short[] buf = new short[44100 * 2];
+        eng.RenderSamples(buf, 44100, 1.0);
+        eng.RenderSamples(buf, 44100, 1.0);
+        var ms = eng.GetChannelMonitorStates();
+        var fmActive = ms.Take(8).Where(m => m.KeyOnSerial > 0).Select(m => $"FM{m.ChannelIndex + 1}(midi={m.MidiNote},on={m.IsKeyOn},cnt={m.KeyOnSerial})");
+        Console.WriteLine($"  BF07_ t=2s FM monitor: {string.Join(", ", fmActive)}");
+    }
+
+    return 0;
+}
+
 bool seekOnly = args.Contains("--seek-only");
 if (!seekOnly)
 {
