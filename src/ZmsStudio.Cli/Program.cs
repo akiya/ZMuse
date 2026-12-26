@@ -32,6 +32,9 @@ var targets = new (string Name, string RelPath, bool PolyMode, string WavName)[]
     ("AB2_City202", @"ZMUSIC\Sample\AB2_CITY\AB2_City202.ZMS", false, "ab2_city202.wav"),
 };
 
+bool seekOnly = args.Contains("--seek-only");
+if (!seekOnly)
+{
 foreach (var t in targets)
 {
     Console.WriteLine($"------------------------------------------------------------");
@@ -118,8 +121,56 @@ foreach (var t in targets)
     var skipRes = skipEngine.SkipToZmdOffset(targetTrack.TrackIndex, midTarget, 120.0);
     Console.WriteLine($"  スキップ検証 (Trk1 -> 0x{midTarget:X4}): Reached={skipRes.Reached}, 曲内={skipRes.ElapsedAudioSeconds:F2}s, 実時間={skipRes.ElapsedWallMilliseconds:F1}ms, 速度={skipRes.SpeedMultiplier:F1}x, 到達=0x{skipRes.FinalZmdOffset:X4}");
 }
+}
 
 // 2. 異常系テスト（意図的な構文エラー）
+Console.WriteLine();
+Console.WriteLine("------------------------------------------------------------");
+Console.WriteLine("[テスト] スナップショット・5秒戻る/進む シーク検証 (BF07_.ZMS)");
+string bfZms = Path.Combine(root, @"ZMUSIC\Sample\BF07_\BF07_.ZMS");
+if (File.Exists(bfZms))
+{
+    string bfText = Encoding.GetEncoding(932).GetString(File.ReadAllBytes(bfZms));
+    var crText = ZmsV2Engine.CompileFromText(bfText, "BF07_.ZMS", Path.GetDirectoryName(bfZms)!, zmusicX);
+    Console.WriteLine($"  CompileFromText: Success={crText.Success}, ZMD={crText.ZmdBytes.Length} bytes");
+    if (crText.Success && crText.SourceMap != null && crText.ZmdInfo != null)
+    {
+        int sampleTrk = crText.SourceMap.FindTrackIndexAtLine(82);
+        Console.WriteLine($"  FindTrackIndexAtLine(82) => Trk{sampleTrk + 1}");
+
+        using var seekEng = new ZmsV2Engine();
+        seekEng.LoadAndPlay(crText.ZmdBytes, Path.GetDirectoryName(bfZms)!, zmusicX, crText.SourceMap, false, 44100);
+        short[] buf = new short[44100 * 2];
+
+        // 15秒再生してスナップショットを蓄積
+        for (int s = 0; s < 15; s++)
+        {
+            seekEng.RenderSamples(buf, 44100, 1.0);
+        }
+        var st15 = seekEng.GetTrackStates()[0];
+        Console.WriteLine($"  15s 到達: pos={seekEng.PositionSeconds:F2}s, snap={seekEng.SnapshotCount}, FM1={st15.Location?.Line}:{st15.Location?.Column}, range={st15.Range} [{st15.Snippet}]");
+
+        // 5秒戻る (15s -> 10s)
+        var back = seekEng.SeekToSeconds(10.0);
+        seekEng.RenderSamples(buf, 44100, 1.0);
+        short peakBack = buf.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
+        var st10 = seekEng.GetTrackStates()[0];
+        Console.WriteLine($"  5秒戻る(->10s): actual={back.ActualSeconds:F2}s, wall={back.ElapsedWallMilliseconds:F1}ms, usedSnap={back.UsedSnapshot}@{back.SnapshotSeconds:F1}s, +1s後peak={peakBack}, FM1={st10.Location?.Line}:{st10.Location?.Column} [{st10.Snippet}]");
+
+        // 5秒進む (-> 16s)
+        var fwd = seekEng.SeekToSeconds(16.0);
+        seekEng.RenderSamples(buf, 44100, 1.0);
+        short peakFwd = buf.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
+        var st16 = seekEng.GetTrackStates()[0];
+        Console.WriteLine($"  5秒進む(->16s): actual={fwd.ActualSeconds:F2}s, wall={fwd.ElapsedWallMilliseconds:F1}ms, usedSnap={fwd.UsedSnapshot}@{fwd.SnapshotSeconds:F1}s, +1s後peak={peakFwd}, FM1={st16.Location?.Line}:{st16.Location?.Column} [{st16.Snippet}]");
+
+        // 先頭へ戻る (-> 0s)
+        var zero = seekEng.SeekToSeconds(0.0);
+        var st0 = seekEng.GetTrackStates()[0];
+        Console.WriteLine($"  先頭へ(->0s): actual={zero.ActualSeconds:F2}s, wall={zero.ElapsedWallMilliseconds:F1}ms, usedSnap={zero.UsedSnapshot}@{zero.SnapshotSeconds:F1}s, FM1={st0.Location?.Line}:{st0.Location?.Column} [{st0.Snippet}]");
+    }
+}
+
 Console.WriteLine();
 Console.WriteLine("------------------------------------------------------------");
 Console.WriteLine("[テスト] 構文エラー捕捉 (work/err_test.zms)");

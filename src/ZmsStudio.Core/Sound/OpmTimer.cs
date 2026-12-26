@@ -1,6 +1,22 @@
 namespace ZmsStudio.Core.Sound;
 
 /// <summary>
+/// OpmTimer の内部状態スナップショット（巻き戻しシーク用）。
+/// </summary>
+public readonly record struct OpmTimerState(
+    int ClkA,
+    int ClkB,
+    bool LoadA,
+    bool LoadB,
+    bool EnableA,
+    bool EnableB,
+    byte Status,
+    double RemainA,
+    double RemainB,
+    double PeriodA,
+    double PeriodB);
+
+/// <summary>
 /// YM2151 (OPM) の Timer A / Timer B をサンプルレート基準でエミュレートするタイマー。
 /// X68000 の OPM クロック（4.0MHz）を前提とし、ZMUSIC v2 の割り込み駆動に使用する。
 /// </summary>
@@ -59,6 +75,31 @@ public sealed class OpmTimer
         RecalcPeriodB();
         _remainA = _periodA;
         _remainB = _periodB;
+    }
+
+    /// <summary>
+    /// 現在のタイマー状態をスナップショットとして取得する。
+    /// </summary>
+    public OpmTimerState CaptureState() => new(
+        _clka, _clkb, _loadA, _loadB, _enableA, _enableB,
+        _status, _remainA, _remainB, _periodA, _periodB);
+
+    /// <summary>
+    /// スナップショットからタイマー状態を復元する。
+    /// </summary>
+    public void RestoreState(OpmTimerState state)
+    {
+        _clka = state.ClkA;
+        _clkb = state.ClkB;
+        _loadA = state.LoadA;
+        _loadB = state.LoadB;
+        _enableA = state.EnableA;
+        _enableB = state.EnableB;
+        _status = state.Status;
+        _remainA = state.RemainA;
+        _remainB = state.RemainB;
+        _periodA = state.PeriodA;
+        _periodB = state.PeriodB;
     }
 
     /// <summary>

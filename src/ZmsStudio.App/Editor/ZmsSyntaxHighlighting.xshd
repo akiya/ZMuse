@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- ZMUSIC v2 ZMS シンタックスハイライト定義（ダークテーマ用） -->
+<SyntaxDefinition name="ZMS" extensions=".zms;.opm" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6A9955" fontStyle="italic" />
+  <Color name="DotCommand" foreground="#4EC9B0" fontWeight="bold" />
+  <Color name="ParenCommand" foreground="#DCDCAA" />
+  <Color name="TrackSelect" foreground="#F4A261" fontWeight="bold" />
+  <Color name="RepeatBracket" foreground="#C586C0" fontWeight="bold" />
+  <Color name="AtCommand" foreground="#9CDCFE" />
+  <Color name="MmlParam" foreground="#569CD6" />
+  <Color name="Note" foreground="#E6E6E6" />
+  <Color name="TieRest" foreground="#808080" />
+  <Color name="Octave" foreground="#CE9178" />
+  <Color name="Number" foreground="#B5CEA8" />
+
+  <RuleSet ignoreCase="true">
+    <!-- / から行末まではコメント（ZMUSIC v2 仕様） -->
+    <Span color="Comment">
+      <Begin>/</Begin>
+    </Span>
+
+    <!-- ドットコマンド (.COMMENT, .ADPCM_BLOCK_DATA 等) -->
+    <Span color="DotCommand" begin="^\s*\.[A-Za-z_][A-Za-z0-9_]*" end="$" />
+    <Rule color="DotCommand">\.[A-Za-z_][A-Za-z0-9_]*</Rule>
+
+    <!-- トラック選択 (t1), (t1,2,3) など -->
+    <Rule color="TrackSelect">\(\s*[tT]\s*\d+(?:\s*,\s*\d+)*\s*\)</Rule>
+
+    <!-- 括弧コマンド (i), (b0), (z192), (m1,8000), (a FM1,1), (@1,...) -->
+    <Span color="ParenCommand" multiline="true">
+      <Begin>\(</Begin>
+      <End>\)</End>
+    </Span>
+
+    <!-- リピート・シーケンス制御記号 -->
+    <Rule color="RepeatBracket">\|:|:\||\|(?=\d)|\[[^\]]*\]</Rule>
+
+    <!-- @ 拡張コマンド (@30, @u100, @v106, @K00, @f5 等) -->
+    <Rule color="AtCommand">@[A-Za-z]?-?\d*</Rule>
+
+    <!-- オクターブ上下 -->
+    <Rule color="Octave">[&lt;&gt;]</Rule>
+
+    <!-- タイ・スラー・休符 -->
+    <Rule color="TieRest">[&amp;\^_~rR]</Rule>
+
+    <!-- MML パラメータコマンド -->
+    <Rule color="MmlParam">[vVoOlLqQpPtTyYkKsSwWmMnN]</Rule>
+
+    <!-- 音符 -->
+    <Rule color="Note">[a-gA-G][+\-#]?</Rule>
+
+    <!-- 数値・付点 -->
+    <Rule color="Number">\d+\.*</Rule>
+  </RuleSet>
+</SyntaxDefinition>

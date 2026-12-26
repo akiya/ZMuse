@@ -1,0 +1,172 @@
+using System.Windows;
+using System.Windows.Media;
+using ICSharpCode.AvalonEdit.Document;
+using ICSharpCode.AvalonEdit.Rendering;
+using ZmsStudio.Core.ZMusic;
+
+namespace ZmsStudio.App.Editor;
+
+/// <summary>
+/// 再生中のトラックごとのハイライト表示項目。
+/// </summary>
+public readonly record struct TrackHighlightEntry(
+    int TrackIndex,
+    HighlightRange Range,
+    bool IsPcm);
+
+/// <summary>
+/// AvalonEdit 上に「再生中の音符・コマンド」および「コンパイルエラー行」の背景ハイライトを描画するレンダラー。
+/// </summary>
+public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
+{
+    // FM トラック用（青・シアン・緑・黄・水色系）と PCM トラック用（マゼンタ・オレンジ系）
+    private static readonly SolidColorBrush[] TrackBrushes;
+    private static readonly Pen[] TrackPens;
+    private static readonly SolidColorBrush ErrorLineBrush;
+
+    static PlaybackHighlightRenderer()
+    {
+        Color[] colors =
+        [
+            Color.FromArgb(0xB8, 0x26, 0x8B, 0xD2), // FM1
+            Color.FromArgb(0xB8, 0x2A, 0xA1, 0x98), // FM2
+            Color.FromArgb(0xB8, 0x5B, 0xB9, 0x5B), // FM3
+            Color.FromArgb(0xB8, 0xB5, 0x89, 0x00), // FM4
+            Color.FromArgb(0xB8, 0x3D, 0x7A, 0xFF), // FM5
+            Color.FromArgb(0xB8, 0x00, 0xA6, 0xB6), // FM6
+            Color.FromArgb(0xB8, 0x85, 0x99, 0x00), // FM7
+            Color.FromArgb(0xB8, 0x6C, 0x71, 0xC4), // FM8
+            Color.FromArgb(0xB8, 0xD3, 0x36, 0x82), // PCM1
+            Color.FromArgb(0xB8, 0xCB, 0x4B, 0x16), // PCM2
+            Color.FromArgb(0xB8, 0xE0, 0x52, 0x63), // PCM3
+            Color.FromArgb(0xB8, 0xE6, 0x7E, 0x22), // PCM4
+            Color.FromArgb(0xB8, 0xBA, 0x68, 0xC8), // PCM5
+            Color.FromArgb(0xB8, 0xF0, 0x62, 0x92), // PCM6
+            Color.FromArgb(0xB8, 0xFF, 0x70, 0x43), // PCM7
+            Color.FromArgb(0xB8, 0xF5, 0x9E, 0x0B), // PCM8
+        ];
+
+        TrackBrushes = new SolidColorBrush[colors.Length];
+        TrackPens = new Pen[colors.Length];
+        for (int i = 0; i < colors.Length; i++)
+        {
+            var b = new SolidColorBrush(colors[i]);
+            b.Freeze();
+            TrackBrushes[i] = b;
+
+            var edge = Color.FromArgb(0xFF, colors[i].R, colors[i].G, colors[i].B);
+            var p = new Pen(new SolidColorBrush(edge), 1.0);
+            p.Freeze();
+            TrackPens[i] = p;
+        }
+
+        ErrorLineBrush = new SolidColorBrush(Color.FromArgb(0x45, 0xFF, 0x3B, 0x30));
+        ErrorLineBrush.Freeze();
+    }
+
+    private readonly TextDocument _document;
+    private readonly List<TrackHighlightEntry> _highlights = new();
+    private readonly HashSet<int> _errorLines = new();
+
+    public KnownLayer Layer => KnownLayer.Background;
+
+    public PlaybackHighlightRenderer(TextDocument document)
+    {
+        _document = document;
+    }
+
+    /// <summary>
+    /// トラックIndex（0..15）に対応する表示色を返す（右パネルの色バッジと共通利用）。
+    /// </summary>
+    public static Brush GetTrackBadgeBrush(int trackIndex, bool isPcm)
+    {
+        int colorIdx = isPcm ? 8 + (trackIndex % 8) : (trackIndex % 8);
+        return TrackBrushes[colorIdx];
+    }
+
+    /// <summary>
+    /// 現在の演奏ハイライト一覧を更新する。
+    /// </summary>
+    public void UpdateHighlights(IEnumerable<TrackHighlightEntry> entries)
+    {
+        _highlights.Clear();
+        _highlights.AddRange(entries);
+    }
+
+    /// <summary>
+    /// エラー行（1-based）一覧を更新する。
+    /// </summary>
+    public void UpdateErrorLines(IEnumerable<int> lines1Based)
+    {
+        _errorLines.Clear();
+        foreach (int line in lines1Based)
+        {
+            if (line >= 1) _errorLines.Add(line);
+        }
+    }
+
+    public void Draw(TextView textView, DrawingContext drawingContext)
+    {
+        if (!textView.VisualLinesValid) return;
+
+        int firstVisibleLine = textView.VisualLines.Count > 0
+            ? textView.VisualLines[0].FirstDocumentLine.LineNumber
+            : 1;
+        int lastVisibleLine = textView.VisualLines.Count > 0
+            ? textView.VisualLines[^1].LastDocumentLine.LineNumber
+            : _document.LineCount;
+
+        // エラー行背景を描画
+        if (_errorLines.Count > 0)
+        {
+            foreach (int lineNo in _errorLines)
+            {
+                if (lineNo < firstVisibleLine || lineNo > lastVisibleLine) continue;
+                if (lineNo < 1 || lineNo > _document.LineCount) continue;
+                var docLine = _document.GetLineByNumber(lineNo);
+                foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, docLine))
+                {
+                    var fullRect = new Rect(0, rect.Top, Math.Max(textView.ActualWidth, rect.Width), rect.Height);
+                    drawingContext.DrawRectangle(ErrorLineBrush, null, fullRect);
+                }
+            }
+        }
+
+        // 再生中の音符・コマンドハイライトを描画
+        foreach (var entry in _highlights)
+        {
+            int lineNo = entry.Range.Line;
+            if (lineNo < firstVisibleLine || lineNo > lastVisibleLine) continue;
+            if (lineNo < 1 || lineNo > _document.LineCount) continue;
+
+            var docLine = _document.GetLineByNumber(lineNo);
+            int maxLen = docLine.Length;
+            if (maxLen <= 0) continue;
+
+            int startInLine = Math.Clamp(entry.Range.CharStartInLine, 0, maxLen - 1);
+            int length = Math.Clamp(entry.Range.CharLength, 1, maxLen - startInLine);
+
+            var segment = new TextSegment
+            {
+                StartOffset = docLine.Offset + startInLine,
+                Length = length
+            };
+
+            int colorIdx = entry.IsPcm ? 8 + (entry.TrackIndex % 8) : (entry.TrackIndex % 8);
+            var brush = TrackBrushes[colorIdx];
+            var pen = TrackPens[colorIdx];
+
+            var geoBuilder = new BackgroundGeometryBuilder
+            {
+                CornerRadius = 2.5,
+                AlignToWholePixels = true
+            };
+            geoBuilder.AddSegment(textView, segment);
+            var geo = geoBuilder.CreateGeometry();
+            if (geo != null)
+            {
+                drawingContext.DrawGeometry(brush, pen, geo);
+            }
+        }
+    }
+}

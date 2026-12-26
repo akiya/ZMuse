@@ -20,6 +20,26 @@
         public bool S { get => (A.SR & 0x2000) != 0; set { A.SR = (UInt16)((A.SR & 0xdfff) | (value ? 0x2000 : 0x00)); } }
         public bool T { get => (A.SR & 0x8000) != 0; set { A.SR = (UInt16)((A.SR & 0x7fff) | (value ? 0x8000 : 0x00)); } }
 
+        public RegisterSnapshot CaptureSnapshot()
+        {
+            var d = new uint[8];
+            var a = new uint[8];
+            Array.Copy(_D, d, 8);
+            for (int i = 0; i < 8; i++) a[i] = _A[(byte)i];
+            return new RegisterSnapshot(d, a, PC, USP, SSP, SR, SRbk);
+        }
+
+        public void RestoreSnapshot(RegisterSnapshot snap)
+        {
+            Array.Copy(snap.D, _D, 8);
+            for (int i = 0; i < 8; i++) _A[(byte)i] = snap.A[i];
+            PC = snap.PC;
+            USP = snap.USP;
+            SSP = snap.SSP;
+            SR = snap.SR;
+            SRbk = snap.SRbk;
+        }
+
         public override string ToString()
         {
             return string.Format(
