@@ -1,0 +1,12 @@
+.vs/
+.vscode/
+bin/
+obj/
+Properties/
+Debug/
+Release/
+__pycache__/
+*.vcxproj.user
+
+ZMUSIC/
+work/
