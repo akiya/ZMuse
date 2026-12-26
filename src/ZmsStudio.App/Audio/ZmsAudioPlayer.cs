@@ -31,11 +31,11 @@ public sealed class ZmsAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>再生速度倍率（1.0 / 2.0 / 4.0 / 8.0 など）。</summary>
+    /// <summary>再生速度倍率（0.125 = 1/8x 〜 16.0）。</summary>
     public double PlaybackSpeed
     {
         get => Volatile.Read(ref _playbackSpeed);
-        set => Volatile.Write(ref _playbackSpeed, Math.Clamp(value, 0.25, 16.0));
+        set => Volatile.Write(ref _playbackSpeed, Math.Clamp(value, 0.125, 16.0));
     }
 
     /// <summary>現在の再生位置（秒）。</summary>

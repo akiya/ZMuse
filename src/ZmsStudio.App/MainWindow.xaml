@@ -33,6 +33,9 @@
         <MenuItem Header="5秒戻る(_B)" InputGestureText="Ctrl+Left" Click="OnSeekBack5Click" />
         <MenuItem Header="5秒進む(_F)" InputGestureText="Ctrl+Right" Click="OnSeekForward5Click" />
         <Separator />
+        <MenuItem Header="速度を上げる(_U)" InputGestureText="Ctrl+Up" Click="OnSpeedUpClick" />
+        <MenuItem Header="速度を下げる(_D)" InputGestureText="Ctrl+Down" Click="OnSpeedDownClick" />
+        <Separator />
         <MenuItem Header="鍵盤モニター(_M)..." Click="OnOpenKeyboardMonitorClick" />
       </MenuItem>
       <MenuItem Header="設定(_T)">
@@ -58,10 +61,14 @@
 
         <TextBlock Text="速度:" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="#9E9EA7" />
         <ComboBox x:Name="CmbSpeed"
-                  Width="64"
-                  SelectedIndex="0"
+                  Width="72"
+                  SelectedIndex="3"
                   SelectionChanged="OnSpeedChanged"
-                  VerticalContentAlignment="Center">
+                  VerticalContentAlignment="Center"
+                  ToolTip="再生速度 (Ctrl+Up で上げる / Ctrl+Down で下げる)">
+          <ComboBoxItem Content="1/8x" Tag="0.125" />
+          <ComboBoxItem Content="1/4x" Tag="0.25" />
+          <ComboBoxItem Content="1/2x" Tag="0.5" />
           <ComboBoxItem Content="1x" Tag="1.0" />
           <ComboBoxItem Content="2x" Tag="2.0" />
           <ComboBoxItem Content="4x" Tag="4.0" />
@@ -141,7 +148,7 @@
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="4" />
-          <ColumnDefinition Width="268" MinWidth="210" />
+          <ColumnDefinition Width="298" MinWidth="240" />
         </Grid.ColumnDefinitions>
 
         <!-- AvalonEdit エディタ -->

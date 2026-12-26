@@ -82,10 +82,12 @@ public partial class MainWindow : Window
         public required Grid RowRoot { get; init; }
         public required Border NameBg { get; init; }
         public required TextBlock NameText { get; init; }
+        public required TextBlock TrackNoText { get; init; }
         public required ToggleButton MuteButton { get; init; }
         public required ToggleButton SoloButton { get; init; }
         public required Border MeterFill { get; init; }
         public required TextBlock LineText { get; init; }
+        public int InitialLine { get; set; }
         public int LastLine { get; set; }
         public int LastColumn { get; set; } = 1;
         public int LastKeyOnSerial { get; set; }
@@ -114,7 +116,7 @@ public partial class MainWindow : Window
         ApplyUsedChannelStyles();
 
         // 設定値を反映
-        Editor.FontSize = _settings.FontSize;
+        ApplyEditorFont();
         ChkPcm8Poly.IsChecked = _settings.Pcm8PolyMode;
         ChkAutoScroll.IsChecked = _settings.AutoScrollFollow;
 
@@ -196,13 +198,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplyEditorFont()
+    {
+        string family = string.IsNullOrWhiteSpace(_settings.FontFamily) ? "Consolas" : _settings.FontFamily;
+        Editor.FontFamily = new FontFamily($"{family}, Meiryo UI");
+        Editor.FontSize = Math.Clamp(_settings.FontSize, 8.0, 36.0);
+    }
+
     private ChannelRowUi CreateChannelRow(string label, int ch, bool isPcm)
     {
         int slot = isPcm ? 8 + ch : ch;
 
         var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(50) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MeterMaxWidth + 6) });
@@ -231,14 +241,28 @@ public partial class MainWindow : Window
         {
             CornerRadius = new CornerRadius(2),
             Padding = new Thickness(3, 1, 3, 1),
-            Margin = new Thickness(0, 0, 2, 0),
+            Margin = new Thickness(0, 0, 1, 0),
             Background = TransparentBrush,
             Cursor = Cursors.Hand,
-            ToolTip = "クリックしてこのチャンネルをトレース（演奏中）／行へジャンプ",
+            ToolTip = "クリックしてこのチャンネルのトラック行へ移動／トレース（演奏中）",
             Child = nameText
         };
         Grid.SetColumn(nameBg, 1);
         grid.Children.Add(nameBg);
+
+        var trackNoText = new TextBlock
+        {
+            Text = "",
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xDC, 0xFE)),
+            Cursor = Cursors.Hand,
+            ToolTip = "MML 上のトラック番号 (tN)"
+        };
+        Grid.SetColumn(trackNoText, 2);
+        grid.Children.Add(trackNoText);
 
         var muteBtn = new ToggleButton
         {
@@ -253,7 +277,7 @@ public partial class MainWindow : Window
             else _fmMute[ch] = muteBtn.IsChecked == true;
             ApplyMuteSoloStates();
         };
-        Grid.SetColumn(muteBtn, 2);
+        Grid.SetColumn(muteBtn, 3);
         grid.Children.Add(muteBtn);
 
         var soloBtn = new ToggleButton
@@ -269,7 +293,7 @@ public partial class MainWindow : Window
             else _fmSolo[ch] = soloBtn.IsChecked == true;
             ApplyMuteSoloStates();
         };
-        Grid.SetColumn(soloBtn, 3);
+        Grid.SetColumn(soloBtn, 4);
         grid.Children.Add(soloBtn);
 
         var meterBg = new Border
@@ -293,7 +317,7 @@ public partial class MainWindow : Window
                 0)
         };
         meterBg.Child = meterFill;
-        Grid.SetColumn(meterBg, 4);
+        Grid.SetColumn(meterBg, 5);
         grid.Children.Add(meterBg);
 
         var lineTxt = new TextBlock
@@ -306,7 +330,7 @@ public partial class MainWindow : Window
             Foreground = ToggleOffFg,
             Cursor = Cursors.Hand
         };
-        Grid.SetColumn(lineTxt, 5);
+        Grid.SetColumn(lineTxt, 6);
         grid.Children.Add(lineTxt);
 
         var rowUi = new ChannelRowUi
@@ -314,6 +338,7 @@ public partial class MainWindow : Window
             RowRoot = grid,
             NameBg = nameBg,
             NameText = nameText,
+            TrackNoText = trackNoText,
             MuteButton = muteBtn,
             SoloButton = soloBtn,
             MeterFill = meterFill,
@@ -326,22 +351,29 @@ public partial class MainWindow : Window
             {
                 return;
             }
+
+            int targetLine = rowUi.LastLine >= 1 ? rowUi.LastLine : rowUi.InitialLine;
+            int targetCol = rowUi.LastLine >= 1 ? rowUi.LastColumn : 1;
+            e.Handled = true;
+
             if (_player.IsPlaying)
             {
                 _traceChannelSlot = slot;
                 _activeTraceSlot = slot;
                 UpdateTraceHighlightVisual();
-                if (rowUi.LastLine >= 1)
+                if (targetLine >= 1)
                 {
-                    ScrollAndMoveCaret(rowUi.LastLine, rowUi.LastColumn);
+                    ScrollAndMoveCaret(targetLine, targetCol);
+                    FocusEditor();
                 }
             }
-            else if (rowUi.LastLine >= 1)
+            else if (targetLine >= 1)
             {
-                JumpToLine(rowUi.LastLine);
+                JumpToLine(targetLine);
             }
         }
         nameBg.MouseLeftButtonDown += ClickHandler;
+        trackNoText.MouseLeftButtonDown += ClickHandler;
         lineTxt.MouseLeftButtonDown += ClickHandler;
 
         ChannelPanel.Children.Add(grid);
@@ -361,17 +393,61 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateUsedChannels(ZmdInfo? zmdInfo)
+    private void UpdateUsedChannels(ZmdInfo? zmdInfo, ZmsSourceMap? sourceMap = null)
     {
         Array.Clear(_usedChannels);
+        var trkLists = new List<int>[16];
+        for (int s = 0; s < 16; s++)
+        {
+            var row = GetRowBySlot(s);
+            row.TrackNoText.Text = string.Empty;
+            row.InitialLine = 0;
+            row.LastLine = 0;
+            row.LineText.Text = "-";
+            trkLists[s] = new List<int>();
+        }
+
         if (zmdInfo != null)
         {
             foreach (var trk in zmdInfo.Tracks)
             {
                 int slot = MapChannelLabelToSlot(trk.ChannelLabel);
-                if (slot >= 0 && slot < 16)
+                if (slot < 0 || slot >= 16) continue;
+
+                _usedChannels[slot] = true;
+                var row = GetRowBySlot(slot);
+
+                int mmlTrkNo = trk.TrackIndex + 1;
+                if (sourceMap != null && sourceMap.TryGetSourceLocation(trk.DataOffset, out var loc, trk.DataOffset))
                 {
-                    _usedChannels[slot] = true;
+                    if (row.InitialLine == 0)
+                    {
+                        row.InitialLine = loc.Line;
+                    }
+                    int foundTrk = sourceMap.FindTrackIndexAtLine(loc.Line);
+                    if (foundTrk >= 0)
+                    {
+                        mmlTrkNo = foundTrk + 1;
+                    }
+                }
+
+                if (!trkLists[slot].Contains(mmlTrkNo))
+                {
+                    trkLists[slot].Add(mmlTrkNo);
+                }
+            }
+
+            for (int s = 0; s < 16; s++)
+            {
+                if (trkLists[s].Count == 0) continue;
+                var row = GetRowBySlot(s);
+                row.TrackNoText.Text = trkLists[s].Count == 1
+                    ? $"T{trkLists[s][0]}"
+                    : $"T{trkLists[s][0]}+";
+                row.TrackNoText.ToolTip = "MML トラック: " + string.Join(", ", trkLists[s].Select(n => $"t{n}"));
+                if (row.InitialLine >= 1)
+                {
+                    row.LineText.Text = $"L{row.InitialLine}";
                 }
             }
         }
@@ -458,7 +534,7 @@ public partial class MainWindow : Window
         double pos = _player.PositionSeconds;
         TxtTime.Text = FormatTime(pos);
         TxtLoop.Text = $"Loop: {_player.CurrentLoop}";
-        TxtSpeed.Text = $"{_player.PlaybackSpeed:0.0}x";
+        TxtSpeed.Text = FormatSpeed(_player.PlaybackSpeed);
         TxtSnapshots.Text = $"Snap: {_player.SnapshotCount}";
 
         bool playing = _player.IsPlaying;
@@ -623,9 +699,17 @@ public partial class MainWindow : Window
         return !string.IsNullOrWhiteSpace(_settings.ZmusicV2ExePath) && File.Exists(_settings.ZmusicV2ExePath);
     }
 
-    private CompileResult? RunCompile()
+    private CompileResult? RunCompile(bool silentIfMissing = false)
     {
-        if (!EnsureZmusicV2Exists()) return null;
+        if (silentIfMissing)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.ZmusicV2ExePath) || !File.Exists(_settings.ZmusicV2ExePath))
+                return null;
+        }
+        else if (!EnsureZmusicV2Exists())
+        {
+            return null;
+        }
 
         string baseDir = !string.IsNullOrEmpty(_currentFilePath)
             ? Path.GetDirectoryName(_currentFilePath) ?? Environment.CurrentDirectory
@@ -641,7 +725,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"コンパイル中に例外が発生しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!silentIfMissing)
+            {
+                MessageBox.Show(this, $"コンパイル中に例外が発生しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
             return null;
         }
 
@@ -651,7 +738,7 @@ public partial class MainWindow : Window
         TabErrors.Header = $"エラー一覧 ({res.Errors.Count})";
         _highlightRenderer.UpdateErrorLines(res.Errors.Select(e => e.Line));
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
-        UpdateUsedChannels(res.ZmdInfo);
+        UpdateUsedChannels(res.ZmdInfo, res.SourceMap);
 
         if (res.Success)
         {
@@ -794,6 +881,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnSpeedUpClick(object sender, RoutedEventArgs e) => StepSpeed(+1);
+    private void OnSpeedDownClick(object sender, RoutedEventArgs e) => StepSpeed(-1);
+
+    private void StepSpeed(int delta)
+    {
+        int next = Math.Clamp(CmbSpeed.SelectedIndex + delta, 0, CmbSpeed.Items.Count - 1);
+        if (next != CmbSpeed.SelectedIndex)
+        {
+            CmbSpeed.SelectedIndex = next;
+        }
+    }
+
     private void OnSpeedChanged(object sender, SelectionChangedEventArgs e)
     {
         if (CmbSpeed.SelectedItem is ComboBoxItem item &&
@@ -801,6 +900,7 @@ public partial class MainWindow : Window
             double.TryParse(tag, System.Globalization.CultureInfo.InvariantCulture, out double speed))
         {
             _player.PlaybackSpeed = speed;
+            if (TxtSpeed != null) TxtSpeed.Text = FormatSpeed(speed);
         }
     }
 
@@ -856,6 +956,18 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.Up && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            StepSpeed(+1);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Down && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            StepSpeed(-1);
+            e.Handled = true;
+            return;
+        }
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             if (e.Key == Key.O)
@@ -889,19 +1001,32 @@ public partial class MainWindow : Window
         }
     }
 
+    private void FocusEditor()
+    {
+        // マウスクリック処理完了後に AvalonEdit の TextArea へ確実にキーボードフォーカスを移す
+        Dispatcher.BeginInvoke(() =>
+        {
+            Editor.Focus();
+            Editor.TextArea.Focus();
+            Keyboard.Focus(Editor.TextArea);
+        }, DispatcherPriority.Input);
+    }
+
     private void JumpToLine(int line1Based)
     {
         if (line1Based < 1 || line1Based > Editor.Document.LineCount) return;
         var docLine = Editor.Document.GetLineByNumber(line1Based);
         Editor.TextArea.Caret.Offset = docLine.Offset;
         Editor.ScrollToLine(line1Based);
-        Editor.Focus();
+        FocusEditor();
     }
 
     private void OnCaretPositionChanged(object? sender, EventArgs e)
     {
         var loc = Editor.TextArea.Caret.Location;
         TxtCaret.Text = $"Ln {loc.Line}, Col {loc.Column}";
+        _highlightRenderer.UpdateCaretLine(loc.Line);
+        Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
     }
 
     private void OnEditorTextChanged(object? sender, EventArgs e)
@@ -918,11 +1043,15 @@ public partial class MainWindow : Window
     {
         _suppressDirty = true;
         Editor.Document.Text = text;
-        _suppressDirty = false;
         if (markClean)
         {
+            // 前ファイルの Undo/Redo 履歴へ戻らないようクリアする
+            Editor.Document.UndoStack.ClearAll();
             _isDirty = false;
         }
+        _suppressDirty = false;
+        _highlightRenderer.UpdateCaretLine(Editor.TextArea.Caret.Line);
+        Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
         UpdateTitle();
     }
 
@@ -992,6 +1121,8 @@ public partial class MainWindow : Window
             _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
             SetEditorText(text, markClean: true);
             TxtStatus.Text = $"読み込み完了: {Path.GetFileName(path)}";
+            // 読み込み直後から右パネルのトラック番号表示・未使用グレーアウト・クリック移動を使えるようにする
+            RunCompile(silentIfMissing: true);
         }
         catch (Exception ex)
         {
@@ -1096,7 +1227,7 @@ public partial class MainWindow : Window
         var dlg = new SettingsDialog(_settings) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
-            Editor.FontSize = _settings.FontSize;
+            ApplyEditorFont();
             _initializing = true;
             ChkPcm8Poly.IsChecked = _settings.Pcm8PolyMode;
             _initializing = false;
@@ -1118,6 +1249,14 @@ public partial class MainWindow : Window
         _uiTimer.Stop();
         _keyboardWindow?.Close();
         _player.Dispose();
+    }
+
+    private static string FormatSpeed(double speed)
+    {
+        if (Math.Abs(speed - 0.125) < 0.01) return "1/8x";
+        if (Math.Abs(speed - 0.25) < 0.01) return "1/4x";
+        if (Math.Abs(speed - 0.5) < 0.01) return "1/2x";
+        return $"{speed:0.#}x";
     }
 
     private static string FormatTime(double seconds)

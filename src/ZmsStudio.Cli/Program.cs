@@ -96,6 +96,20 @@ if (verifyFixes)
         var ms = eng.GetChannelMonitorStates();
         var fmActive = ms.Take(8).Where(m => m.KeyOnSerial > 0).Select(m => $"FM{m.ChannelIndex + 1}(midi={m.MidiNote},on={m.IsKeyOn},cnt={m.KeyOnSerial})");
         Console.WriteLine($"  BF07_ t=2s FM monitor: {string.Join(", ", fmActive)}");
+
+        // SkipToZmdOffset 直後の音漏れ検証（中盤へスキップ後、直後 10ms はキーオンが残っていない／通常通り立ち上がること）
+        using var skipEng = new ZmsV2Engine();
+        skipEng.LoadAndPlay(cr.ZmdBytes, Path.GetDirectoryName(bfPath)!, zmusicX, cr.SourceMap, false, 44100);
+        var trk0 = cr.ZmdInfo!.Tracks[0];
+        int targetOff = trk0.DataOffset + trk0.DataLength / 2;
+        var sr = skipEng.SkipToZmdOffset(trk0.TrackIndex, targetOff, 120.0);
+        short[] afterSkip10ms = new short[441 * 2];
+        skipEng.RenderSamples(afterSkip10ms, 441, 1.0);
+        short peak10ms = afterSkip10ms.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
+        short[] afterSkip1s = new short[44100 * 2];
+        skipEng.RenderSamples(afterSkip1s, 44100, 1.0);
+        short peak1s = afterSkip1s.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
+        Console.WriteLine($"  BF07_ Skip直後検証: Reached={sr.Reached}, wall={sr.ElapsedWallMilliseconds:F1}ms, 直後10ms peak={peak10ms}, 次1s peak={peak1s}");
     }
 
     return 0;

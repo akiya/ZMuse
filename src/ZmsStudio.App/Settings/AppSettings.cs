@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>再生位置にエディタを自動スクロール追従させるか。</summary>
     public bool AutoScrollFollow { get; set; } = true;
 
+    /// <summary>エディタのフォントファミリー名。</summary>
+    public string FontFamily { get; set; } = "Consolas";
+
     /// <summary>エディタのフォントサイズ。</summary>
     public double FontSize { get; set; } = 14.0;
 

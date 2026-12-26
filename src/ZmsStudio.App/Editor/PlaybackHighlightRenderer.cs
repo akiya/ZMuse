@@ -23,6 +23,7 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
     private static readonly SolidColorBrush[] TrackBrushes;
     private static readonly Pen[] TrackPens;
     private static readonly SolidColorBrush ErrorLineBrush;
+    private static readonly Pen CaretUnderlinePen;
 
     static PlaybackHighlightRenderer()
     {
@@ -62,11 +63,17 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
 
         ErrorLineBrush = new SolidColorBrush(Color.FromArgb(0x45, 0xFF, 0x3B, 0x30));
         ErrorLineBrush.Freeze();
+
+        var underlineBrush = new SolidColorBrush(Color.FromArgb(0xC0, 0x4E, 0xC9, 0xB0));
+        underlineBrush.Freeze();
+        CaretUnderlinePen = new Pen(underlineBrush, 1.5);
+        CaretUnderlinePen.Freeze();
     }
 
     private readonly TextDocument _document;
     private readonly List<TrackHighlightEntry> _highlights = new();
     private readonly HashSet<int> _errorLines = new();
+    private int _caretLine = 1;
 
     public KnownLayer Layer => KnownLayer.Background;
 
@@ -105,6 +112,14 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
         }
     }
 
+    /// <summary>
+    /// 現在のカーソル行（1-based）を更新する。
+    /// </summary>
+    public void UpdateCaretLine(int line1Based)
+    {
+        _caretLine = line1Based;
+    }
+
     public void Draw(TextView textView, DrawingContext drawingContext)
     {
         if (!textView.VisualLinesValid) return;
@@ -129,6 +144,19 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
                     var fullRect = new Rect(0, rect.Top, Math.Max(textView.ActualWidth, rect.Width), rect.Height);
                     drawingContext.DrawRectangle(ErrorLineBrush, null, fullRect);
                 }
+            }
+        }
+
+        // 現在カーソル行のアンダーラインを描画（カーソル見失い防止）
+        if (_caretLine >= firstVisibleLine && _caretLine <= lastVisibleLine &&
+            _caretLine >= 1 && _caretLine <= _document.LineCount)
+        {
+            var docLine = _document.GetLineByNumber(_caretLine);
+            foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, docLine))
+            {
+                double y = Math.Round(rect.Bottom) - 0.75;
+                double w = Math.Max(textView.ActualWidth, rect.Right);
+                drawingContext.DrawLine(CaretUnderlinePen, new Point(0, y), new Point(w, y));
             }
         }
 
