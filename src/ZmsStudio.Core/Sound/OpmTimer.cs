@@ -184,6 +184,59 @@ public sealed class OpmTimer
     }
 
     /// <summary>
+    /// 次のタイマーオーバーフロー（または maxTicks）まで一括で時間を進める。
+    /// 高速スキップ／シーク時のループ回数を大幅に削減するために使用する。
+    /// </summary>
+    public long AdvanceToNextInterrupt(long maxTicks)
+    {
+        if (maxTicks <= 0) return 0;
+        if ((_status & 0x03) != 0) return 0;
+
+        double minRemain = double.PositiveInfinity;
+        if (_loadA && _remainA < minRemain) minRemain = _remainA;
+        if (_loadB && _remainB < minRemain) minRemain = _remainB;
+
+        if (double.IsPositiveInfinity(minRemain))
+        {
+            return maxTicks;
+        }
+
+        long ticks = minRemain <= 0.0 ? 1 : (long)Math.Ceiling(minRemain * _sampleRate);
+        if (ticks < 1) ticks = 1;
+        if (ticks > maxTicks) ticks = maxTicks;
+
+        double dt = ticks / _sampleRate;
+
+        if (_loadA)
+        {
+            _remainA -= dt;
+            if (_remainA <= 0.0)
+            {
+                while (_remainA <= 0.0) _remainA += _periodA;
+                if (_enableA)
+                {
+                    _status |= 0x01;
+                }
+            }
+        }
+
+        if (_loadB)
+        {
+            _remainB -= dt;
+            if (_remainB <= 0.0)
+            {
+                while (_remainB <= 0.0) _remainB += _periodB;
+                if (_enableB)
+                {
+                    _status |= 0x02;
+                }
+            }
+        }
+
+        return ticks;
+    }
+
+    /// <summary>
     /// タイマーのステータスフラグ（bit0 = Timer A オーバーフロー, bit1 = Timer B オーバーフロー）を返す。
     /// </summary>
     public byte ReadStatus() => _status;

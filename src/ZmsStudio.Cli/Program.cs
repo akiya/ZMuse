@@ -141,6 +141,29 @@ if (verifyFixes)
         }
     }
 
+    // dq3_18.zms 134行目からの長尺スキップ検証
+    string dq18Path = Path.Combine(root, @"ZMUSIC\Sample\DQ3_ALL\dq3_18.zms");
+    if (File.Exists(dq18Path))
+    {
+        var cr18 = ZmsV2Engine.Compile(dq18Path, zmusicX);
+        Console.WriteLine($"  dq3_18 Compile: Success={cr18.Success}, ZMD={cr18.ZmdBytes.Length} bytes");
+        if (cr18.Success && cr18.SourceMap != null && cr18.ZmdInfo != null)
+        {
+            bool ok18 = cr18.SourceMap.TryFindPlaybackStart(cr18.ZmdInfo, 134, 1, out int trk18, out int off18, out int line18);
+            Console.WriteLine($"  dq3_18 L134 TryFindPlaybackStart: found={ok18}, trk={trk18 + 1}, off=0x{off18:X4}, resolvedLine={line18}");
+            if (ok18)
+            {
+                using var eng18 = new ZmsV2Engine();
+                eng18.LoadAndPlay(cr18.ZmdBytes, Path.GetDirectoryName(dq18Path)!, zmusicX, cr18.SourceMap, false, 44100);
+                var r18 = eng18.SkipToZmdOffset(trk18, off18);
+                short[] buf18 = new short[44100 * 2];
+                eng18.RenderSamples(buf18, 44100, 1.0);
+                short peak18 = buf18.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
+                Console.WriteLine($"    dq3_18 L134 Skip: Reached={r18.Reached}, audio={r18.ElapsedAudioSeconds:F2}s, wall={r18.ElapsedWallMilliseconds:F1}ms, 速度={r18.SpeedMultiplier:F1}x, 到達=0x{r18.FinalZmdOffset:X4}, 次1s peak={peak18}, snap={eng18.SnapshotCount}");
+            }
+        }
+    }
+
     return 0;
 }
 
