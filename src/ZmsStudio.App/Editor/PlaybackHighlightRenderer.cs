@@ -23,6 +23,8 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
     private static readonly SolidColorBrush[] TrackBrushes;
     private static readonly Pen[] TrackPens;
     private static readonly SolidColorBrush ErrorLineBrush;
+    private static readonly SolidColorBrush MarkedLineBrush;
+    private static readonly SolidColorBrush MarkedBarBrush;
     private static readonly Pen CaretUnderlinePen;
 
     static PlaybackHighlightRenderer()
@@ -64,6 +66,11 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
         ErrorLineBrush = new SolidColorBrush(Color.FromArgb(0x45, 0xFF, 0x3B, 0x30));
         ErrorLineBrush.Freeze();
 
+        MarkedLineBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xF5, 0xA6, 0x23));
+        MarkedLineBrush.Freeze();
+        MarkedBarBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0xF5, 0xA6, 0x23));
+        MarkedBarBrush.Freeze();
+
         var underlineBrush = new SolidColorBrush(Color.FromArgb(0xC0, 0x4E, 0xC9, 0xB0));
         underlineBrush.Freeze();
         CaretUnderlinePen = new Pen(underlineBrush, 1.5);
@@ -74,6 +81,7 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
     private readonly List<TrackHighlightEntry> _highlights = new();
     private readonly HashSet<int> _errorLines = new();
     private int _caretLine = 1;
+    private int? _markedLine;
 
     public KnownLayer Layer => KnownLayer.Background;
 
@@ -120,6 +128,14 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
         _caretLine = line1Based;
     }
 
+    /// <summary>
+    /// マーク行（1-based、未設定時は null）を更新する。
+    /// </summary>
+    public void UpdateMarkedLine(int? line1Based)
+    {
+        _markedLine = line1Based;
+    }
+
     public void Draw(TextView textView, DrawingContext drawingContext)
     {
         if (!textView.VisualLinesValid) return;
@@ -144,6 +160,20 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
                     var fullRect = new Rect(0, rect.Top, Math.Max(textView.ActualWidth, rect.Width), rect.Height);
                     drawingContext.DrawRectangle(ErrorLineBrush, null, fullRect);
                 }
+            }
+        }
+
+        // マーク行（再生開始ブックマーク）背景と左端アクセントバーを描画
+        if (_markedLine.HasValue && _markedLine.Value >= firstVisibleLine &&
+            _markedLine.Value <= lastVisibleLine && _markedLine.Value >= 1 &&
+            _markedLine.Value <= _document.LineCount)
+        {
+            var docLine = _document.GetLineByNumber(_markedLine.Value);
+            foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, docLine))
+            {
+                var fullRect = new Rect(0, rect.Top, Math.Max(textView.ActualWidth, rect.Width), rect.Height);
+                drawingContext.DrawRectangle(MarkedLineBrush, null, fullRect);
+                drawingContext.DrawRectangle(MarkedBarBrush, null, new Rect(0, rect.Top, 4, rect.Height));
             }
         }
 

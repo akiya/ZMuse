@@ -27,8 +27,11 @@
       <MenuItem Header="演奏(_P)">
         <MenuItem Header="コンパイル(_C)" InputGestureText="F7" Click="OnCompileClick" />
         <MenuItem Header="最初から再生(_P)" InputGestureText="F5" Click="OnPlayFromStartClick" />
-        <MenuItem Header="カーソル位置から再生(_K)" InputGestureText="Shift+F5" Click="OnPlayFromCaretClick" />
+        <MenuItem x:Name="MenuPlayFromCaretOrMark" Header="カーソル位置から再生(_K)" InputGestureText="Shift+F5" Click="OnPlayFromCaretClick" />
         <MenuItem Header="停止(_S)" InputGestureText="Esc" Click="OnStopClick" />
+        <Separator />
+        <MenuItem Header="行マークの切替(_M)" InputGestureText="Ctrl+M" Click="OnToggleMarkClick" />
+        <MenuItem Header="行マークを解除(_R)" Click="OnClearMarkClick" />
         <Separator />
         <MenuItem Header="5秒戻る(_B)" InputGestureText="Ctrl+Left" Click="OnSeekBack5Click" />
         <MenuItem Header="5秒進む(_F)" InputGestureText="Ctrl+Right" Click="OnSeekForward5Click" />
@@ -52,7 +55,8 @@
 
         <Button Content="コンパイル (F7)" Click="OnCompileClick" Background="#3A3D41" />
         <Button x:Name="BtnPlay" Content="▶ 再生 (F5)" Click="OnPlayFromStartClick" Background="#2E7D32" FontWeight="Bold" />
-        <Button Content="⇥ カーソルから (Shift+F5)" Click="OnPlayFromCaretClick" Background="#0E639C" />
+        <Button x:Name="BtnPlayFromCaretOrMark" Content="⇥ カーソルから (Shift+F5)" Click="OnPlayFromCaretClick" Background="#0E639C" />
+        <Button x:Name="BtnToggleMark" Content="⚑ マーク (Ctrl+M)" Click="OnToggleMarkClick" ToolTip="現在の行に再生開始マークを設定／解除 (Ctrl+M / Ctrl+F2)" />
         <Button x:Name="BtnStop" Content="■ 停止 (Esc)" Click="OnStopClick" Background="#8B2C2C" />
         <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" Margin="6,2" Background="#3E3E42" />
 

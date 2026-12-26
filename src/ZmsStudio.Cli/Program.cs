@@ -110,6 +110,35 @@ if (verifyFixes)
         skipEng.RenderSamples(afterSkip1s, 44100, 1.0);
         short peak1s = afterSkip1s.Max(v => v == short.MinValue ? short.MaxValue : Math.Abs(v));
         Console.WriteLine($"  BF07_ Skip直後検証: Reached={sr.Reached}, wall={sr.ElapsedWallMilliseconds:F1}ms, 直後10ms peak={peak10ms}, 次1s peak={peak1s}");
+
+        // TryFindPlaybackStart の 3 ケース検証（A: MML行, B: コメント/音色行→次MML, C: 末尾→false）
+        if (cr.SourceMap != null)
+        {
+            bool okA = cr.SourceMap.TryFindPlaybackStart(cr.ZmdInfo!, 82, 1, out int trkA, out int offA, out int lineA);
+            bool okB = cr.SourceMap.TryFindPlaybackStart(cr.ZmdInfo!, 10, 1, out int trkB, out int offB, out int lineB);
+            bool okC = cr.SourceMap.TryFindPlaybackStart(cr.ZmdInfo!, 9999, 1, out int trkC, out int offC, out int lineC);
+            Console.WriteLine($"  TryFindPlaybackStart A(L82): found={okA}, trk={trkA + 1}, off=0x{offA:X4}, resolvedLine={lineA}");
+            Console.WriteLine($"  TryFindPlaybackStart B(L10): found={okB}, trk={trkB + 1}, off=0x{offB:X4}, resolvedLine={lineB}");
+            Console.WriteLine($"  TryFindPlaybackStart C(末尾): found={okC}, trk={trkC + 1}, off={offC}, resolvedLine={lineC}");
+
+            // ケース D: BF07_.ZMS 86行目 (t1)[loop] はスキップされて次の音符行 (L89) が選ばれること
+            bool okD = cr.SourceMap.TryFindPlaybackStart(cr.ZmdInfo!, 86, 1, out int trkD, out int offD, out int lineD);
+            Console.WriteLine($"  TryFindPlaybackStart D(L86 [loop]): found={okD}, trk={trkD + 1}, off=0x{offD:X4}, resolvedLine={lineD}");
+            if (okD)
+            {
+                using var loopSkip = new ZmsV2Engine();
+                loopSkip.LoadAndPlay(cr.ZmdBytes, Path.GetDirectoryName(bfPath)!, zmusicX, cr.SourceMap, false, 44100);
+                var lr = loopSkip.SkipToZmdOffset(trkD, offD);
+                Console.WriteLine($"    Skip結果: Reached={lr.Reached}, wall={lr.ElapsedWallMilliseconds:F1}ms");
+            }
+
+            // ケース E: 直接 Trk1 末尾付近 ([loop] 相当の到達不能オフセット) を渡した場合に安全弁で短時間脱出すること
+            using var unreachableSkip = new ZmsV2Engine();
+            unreachableSkip.LoadAndPlay(cr.ZmdBytes, Path.GetDirectoryName(bfPath)!, zmusicX, cr.SourceMap, false, 44100);
+            int unreachableOff = trk0.DataOffset + trk0.DataLength - 2;
+            var ur = unreachableSkip.SkipToZmdOffset(trk0.TrackIndex, unreachableOff);
+            Console.WriteLine($"  到達不能オフセット安全弁検証 (Trk1 -> 0x{unreachableOff:X4}): Reached={ur.Reached}, wall={ur.ElapsedWallMilliseconds:F1}ms, audio={ur.ElapsedAudioSeconds:F1}s");
+        }
     }
 
     return 0;

@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml;
+using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Highlighting;
 using ICSharpCode.AvalonEdit.Highlighting.Xshd;
 using Microsoft.Win32;
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush ToggleOffFg;
     private static readonly SolidColorBrush MuteOnBg;
     private static readonly SolidColorBrush SoloOnBg;
+    private static readonly SolidColorBrush PlayFromCaretBg;
+    private static readonly SolidColorBrush PlayFromMarkBg;
+    private static readonly SolidColorBrush MarkOffBg;
+    private static readonly SolidColorBrush MarkOnBg;
 
     static MainWindow()
     {
@@ -49,6 +54,14 @@ public partial class MainWindow : Window
         MuteOnBg.Freeze();
         SoloOnBg = new SolidColorBrush(Color.FromRgb(0xC7, 0x78, 0x00));
         SoloOnBg.Freeze();
+        PlayFromCaretBg = new SolidColorBrush(Color.FromRgb(0x0E, 0x63, 0x9C));
+        PlayFromCaretBg.Freeze();
+        PlayFromMarkBg = new SolidColorBrush(Color.FromRgb(0xB8, 0x6B, 0x00));
+        PlayFromMarkBg.Freeze();
+        MarkOffBg = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x37));
+        MarkOffBg.Freeze();
+        MarkOnBg = new SolidColorBrush(Color.FromRgb(0x8C, 0x58, 0x00));
+        MarkOnBg.Freeze();
     }
 
     private readonly AppSettings _settings;
@@ -76,6 +89,9 @@ public partial class MainWindow : Window
     // 現在トレース中のチャンネルスロット（0..7: FM1..8, 8..15: PCM1..8, null: 先頭自動）
     private int? _traceChannelSlot;
     private int _activeTraceSlot = -1;
+
+    // 再生開始マーク行のアンカー（編集・改行に追従し、行削除時は自動解除）
+    private TextAnchor? _markAnchor;
 
     private sealed class ChannelRowUi
     {
@@ -778,21 +794,38 @@ public partial class MainWindow : Window
 
         int startTrk = -1;
         int startOff = -1;
+        string statusText = "再生中";
         if (fromCaret)
         {
-            int caretLine = Editor.TextArea.Caret.Line;
-            int caretCol = Editor.TextArea.Caret.Column;
-            int trkIdx = cr.SourceMap.FindTrackIndexAtLine(caretLine);
-            if (trkIdx >= 0 && trkIdx < cr.ZmdInfo.Tracks.Count)
+            bool useMark = _markAnchor != null && !_markAnchor.IsDeleted;
+            int targetLine = useMark ? _markAnchor!.Line : Editor.TextArea.Caret.Line;
+            int targetCol = useMark ? 1 : Editor.TextArea.Caret.Column;
+
+            if (cr.SourceMap.TryFindPlaybackStart(cr.ZmdInfo, targetLine, targetCol, out int trkIdx, out int zmdOff, out int resolvedLine))
             {
-                int srcByteOff = cr.SourceMap.GetByteOffsetFromLineAndCharCol(caretLine, caretCol);
-                if (cr.SourceMap.TryFindZmdOffsetForSource(cr.ZmdInfo.Tracks[trkIdx], srcByteOff, out int zmdOff))
+                startTrk = trkIdx;
+                startOff = zmdOff;
+                int slot = MapChannelLabelToSlot(cr.ZmdInfo.Tracks[trkIdx].ChannelLabel);
+                if (slot >= 0) _traceChannelSlot = slot;
+
+                if (useMark)
                 {
-                    startTrk = trkIdx;
-                    startOff = zmdOff;
-                    int slot = MapChannelLabelToSlot(cr.ZmdInfo.Tracks[trkIdx].ChannelLabel);
-                    if (slot >= 0) _traceChannelSlot = slot;
+                    statusText = resolvedLine == targetLine
+                        ? $"再生中 (マーク L{targetLine} Trk{trkIdx + 1} から)"
+                        : $"再生中 (マーク L{targetLine} → L{resolvedLine} Trk{trkIdx + 1} から)";
                 }
+                else
+                {
+                    statusText = resolvedLine == targetLine
+                        ? $"再生中 (カーソル L{targetLine} Trk{trkIdx + 1} から)"
+                        : $"再生中 (カーソル L{targetLine} → L{resolvedLine} Trk{trkIdx + 1} から)";
+                }
+            }
+            else
+            {
+                statusText = useMark
+                    ? $"再生中 (マーク L{targetLine} 以降にMMLなし・最初から)"
+                    : "再生中 (カーソル以降にMMLなし・最初から)";
             }
         }
 
@@ -823,9 +856,7 @@ public partial class MainWindow : Window
             // 再生中は文字入力・改行によるハイライトズレを防ぐため読み取り専用にする
             Editor.IsReadOnly = true;
             ApplyMuteSoloStates();
-            TxtStatus.Text = fromCaret && startTrk >= 0
-                ? $"再生中 (Trk{startTrk + 1} カーソル位置から)"
-                : "再生中";
+            TxtStatus.Text = statusText;
         }
         catch (Exception ex)
         {
@@ -865,6 +896,81 @@ public partial class MainWindow : Window
             string dir = deltaSeconds < 0 ? "戻る" : "進む";
             TxtStatus.Text = $"{Math.Abs(deltaSeconds):0}秒{dir} → {FormatTime(res.ActualSeconds)} ({res.ElapsedWallMilliseconds:0}ms)";
         }
+    }
+
+    private void OnToggleMarkClick(object sender, RoutedEventArgs e)
+    {
+        ToggleMarkAtCaret();
+    }
+
+    private void OnClearMarkClick(object sender, RoutedEventArgs e)
+    {
+        ClearMark();
+    }
+
+    private void ToggleMarkAtCaret()
+    {
+        int caretLine = Editor.TextArea.Caret.Line;
+        if (_markAnchor != null && !_markAnchor.IsDeleted && _markAnchor.Line == caretLine)
+        {
+            ClearMark();
+            TxtStatus.Text = $"マークを解除しました (L{caretLine})";
+            return;
+        }
+
+        if (caretLine < 1 || caretLine > Editor.Document.LineCount) return;
+
+        DetachMarkAnchor();
+        var docLine = Editor.Document.GetLineByNumber(caretLine);
+        _markAnchor = Editor.Document.CreateAnchor(docLine.Offset);
+        _markAnchor.SurviveDeletion = false;
+        _markAnchor.Deleted += OnMarkAnchorDeleted;
+        UpdateMarkUi();
+        TxtStatus.Text = $"マークを設定しました (L{caretLine})";
+    }
+
+    private void ClearMark()
+    {
+        DetachMarkAnchor();
+        UpdateMarkUi();
+    }
+
+    private void DetachMarkAnchor()
+    {
+        if (_markAnchor != null)
+        {
+            _markAnchor.Deleted -= OnMarkAnchorDeleted;
+            _markAnchor = null;
+        }
+    }
+
+    private void OnMarkAnchorDeleted(object? sender, EventArgs e)
+    {
+        // マーク行が削除された場合は自動でマークを解除する
+        ClearMark();
+        TxtStatus.Text = "マーク行が削除されたためマークを解除しました";
+    }
+
+    private void UpdateMarkUi()
+    {
+        if (_markAnchor != null && !_markAnchor.IsDeleted)
+        {
+            int line = _markAnchor.Line;
+            BtnPlayFromCaretOrMark.Content = $"⇥ マークから L{line} (Shift+F5)";
+            BtnPlayFromCaretOrMark.Background = PlayFromMarkBg;
+            BtnToggleMark.Background = MarkOnBg;
+            MenuPlayFromCaretOrMark.Header = $"マーク位置から再生 L{line}(_K)";
+            _highlightRenderer.UpdateMarkedLine(line);
+        }
+        else
+        {
+            BtnPlayFromCaretOrMark.Content = "⇥ カーソルから (Shift+F5)";
+            BtnPlayFromCaretOrMark.Background = PlayFromCaretBg;
+            BtnToggleMark.Background = MarkOffBg;
+            MenuPlayFromCaretOrMark.Header = "カーソル位置から再生(_K)";
+            _highlightRenderer.UpdateMarkedLine(null);
+        }
+        Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
     }
 
     private void OnOpenKeyboardMonitorClick(object sender, RoutedEventArgs e)
@@ -990,6 +1096,11 @@ public partial class MainWindow : Window
                 OnNewFile(sender, e);
                 e.Handled = true;
             }
+            else if (e.Key == Key.M || e.Key == Key.F2)
+            {
+                ToggleMarkAtCaret();
+                e.Handled = true;
+            }
         }
     }
 
@@ -1031,6 +1142,18 @@ public partial class MainWindow : Window
 
     private void OnEditorTextChanged(object? sender, EventArgs e)
     {
+        if (_markAnchor != null)
+        {
+            if (_markAnchor.IsDeleted)
+            {
+                ClearMark();
+            }
+            else
+            {
+                UpdateMarkUi();
+            }
+        }
+
         if (_suppressDirty) return;
         if (!_isDirty)
         {
@@ -1083,6 +1206,7 @@ public partial class MainWindow : Window
         _currentFilePath = string.Empty;
         _lastCompile = null;
         _traceChannelSlot = null;
+        ClearMark();
         UpdateUsedChannels(null);
         _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());

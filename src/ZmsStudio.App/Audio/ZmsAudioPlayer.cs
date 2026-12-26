@@ -73,7 +73,12 @@ public sealed class ZmsAudioPlayer : IDisposable
 
             if (startTrackIndex >= 0 && startZmdOffset >= 0)
             {
-                _engine.SkipToZmdOffset(startTrackIndex, startZmdOffset);
+                var skipRes = _engine.SkipToZmdOffset(startTrackIndex, startZmdOffset);
+                if (!skipRes.Reached)
+                {
+                    // 到達不能だった場合は先頭（0秒）へ即座に戻して再生
+                    _engine.SeekToSeconds(0.0);
+                }
             }
 
             _provider = new EngineWaveProvider(_engine, () => PlaybackSpeed);
