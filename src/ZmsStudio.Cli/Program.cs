@@ -1,0 +1,161 @@
+using System.Text;
+using ZmsStudio.Core.ZMusic;
+
+Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+if (!Directory.Exists(Path.Combine(root, "ZMUSIC")))
+{
+    root = Environment.CurrentDirectory;
+}
+
+string zmusicX = Path.Combine(root, "ZMUSIC", "Ver2", "ZMSC208X", "ZMUSIC.X");
+string workDir = Path.Combine(root, "work");
+Directory.CreateDirectory(workDir);
+
+if (!File.Exists(zmusicX))
+{
+    Console.Error.WriteLine($"ZMUSIC.X が見つかりません: {zmusicX}");
+    return 1;
+}
+
+Console.WriteLine($"=== ZMUSIC v2 コアエンジン PoC 検証 ===");
+Console.WriteLine($"ワークスペース: {root}");
+Console.WriteLine($"ZMUSIC.X: {zmusicX}");
+Console.WriteLine();
+
+// 1. 正常系テスト（3曲）
+var targets = new (string Name, string RelPath, bool PolyMode, string WavName)[]
+{
+    ("TQ31_TITLE", @"ZMUSIC\Ver2\TQ31_TITLE.ZMS", false, "tq31_title.wav"),
+    ("BF07_", @"ZMUSIC\Sample\BF07_\BF07_.ZMS", false, "bf07.wav"),
+    ("AB2_City202", @"ZMUSIC\Sample\AB2_CITY\AB2_City202.ZMS", false, "ab2_city202.wav"),
+};
+
+foreach (var t in targets)
+{
+    Console.WriteLine($"------------------------------------------------------------");
+    Console.WriteLine($"[テスト] {t.Name} ({t.RelPath})");
+    string zmsPath = Path.Combine(root, t.RelPath);
+    if (!File.Exists(zmsPath))
+    {
+        Console.WriteLine($"  スキップ: ファイルが見つかりません ({zmsPath})");
+        continue;
+    }
+
+    var cr = ZmsV2Engine.Compile(zmsPath, zmusicX);
+    Console.WriteLine($"  コンパイル: Success={cr.Success}, ReturnCode={cr.ReturnCode}, ZMD={cr.ZmdBytes.Length} bytes, Errors={cr.Errors.Count}");
+    if (cr.Errors.Count > 0)
+    {
+        foreach (var e in cr.Errors)
+            Console.WriteLine($"    ERR: {e.FileName}:{e.Line} {e.Message}");
+    }
+    if (!cr.Success || cr.ZmdInfo == null || cr.SourceMap == null)
+    {
+        Console.WriteLine("  コンソール出力:");
+        Console.WriteLine(cr.ConsoleOutput);
+        continue;
+    }
+
+    Console.WriteLine($"  コメント: {cr.ZmdInfo.Comment}");
+    Console.WriteLine($"  ソースマップ全体: {cr.SourceMap.MappedByteCount}/{cr.SourceMap.ZmdLength} bytes マップ済み");
+    foreach (var trk in cr.ZmdInfo.Tracks)
+    {
+        var (mapped, total) = cr.SourceMap.GetTrackCoverage(trk);
+        double pct = total > 0 ? 100.0 * mapped / total : 0;
+        Console.WriteLine($"    Trk{trk.TrackIndex + 1,2} ({trk.ChannelLabel,-10}): offset=0x{trk.DataOffset:X4}, len={trk.DataLength,5}, map={mapped}/{total} ({pct:F1}%)");
+    }
+
+    // WAV レンダリング（10 秒）
+    const int sampleRate = 44100;
+    const int seconds = 10;
+    string baseDir = Path.GetDirectoryName(zmsPath)!;
+    string wavPath = Path.Combine(workDir, t.WavName);
+
+    using var engine = new ZmsV2Engine();
+    engine.LoadAndPlay(cr.ZmdBytes, baseDir, zmusicX, cr.SourceMap, t.PolyMode, sampleRate);
+
+    short[] chunk = new short[sampleRate * 2]; // 1秒分
+    short peak = 0;
+    var traceLogs = new List<string>();
+
+    using (var fs = File.Create(wavPath))
+    using (var bw = new BinaryWriter(fs))
+    {
+        WriteWavHeader(bw, sampleRate, 2, 16, sampleRate * seconds);
+
+        for (int s = 0; s < seconds; s++)
+        {
+            engine.RenderSamples(chunk, sampleRate, 1.0);
+            for (int i = 0; i < chunk.Length; i++)
+            {
+                short abs = chunk[i] == short.MinValue ? short.MaxValue : Math.Abs(chunk[i]);
+                if (abs > peak) peak = abs;
+                bw.Write(chunk[i]);
+            }
+
+            if (s < 5)
+            {
+                var states = engine.GetTrackStates();
+                var top = states.Take(3).Select(st =>
+                    st.Location.HasValue
+                        ? $"{st.ChannelLabel}@L{st.Location.Value.Line}:{st.Location.Value.Column}[{st.Snippet}]"
+                        : $"{st.ChannelLabel}@off=0x{st.ZmdOffset:X4}(未マップ)");
+                traceLogs.Add($"    t={s + 1}s: {string.Join(" | ", top)}");
+            }
+        }
+    }
+
+    Console.WriteLine($"  WAV 出力: {wavPath} (peak={peak}, OPM書込={engine.OpmWriteCount}, FM KeyOn={engine.FmKeyOnCount}, PCM8 KeyOn={engine.Pcm8KeyOnCount})");
+    Console.WriteLine("  演奏トレース (先頭5秒・先頭3トラック):");
+    foreach (var log in traceLogs) Console.WriteLine(log);
+
+    // スキップ再生テスト（最初のトラックの中盤オフセットへスキップ）
+    var targetTrack = cr.ZmdInfo.Tracks[0];
+    int midTarget = targetTrack.DataOffset + targetTrack.DataLength / 2;
+    using var skipEngine = new ZmsV2Engine();
+    skipEngine.LoadAndPlay(cr.ZmdBytes, baseDir, zmusicX, cr.SourceMap, t.PolyMode, sampleRate);
+    var skipRes = skipEngine.SkipToZmdOffset(targetTrack.TrackIndex, midTarget, 120.0);
+    Console.WriteLine($"  スキップ検証 (Trk1 -> 0x{midTarget:X4}): Reached={skipRes.Reached}, 曲内={skipRes.ElapsedAudioSeconds:F2}s, 実時間={skipRes.ElapsedWallMilliseconds:F1}ms, 速度={skipRes.SpeedMultiplier:F1}x, 到達=0x{skipRes.FinalZmdOffset:X4}");
+}
+
+// 2. 異常系テスト（意図的な構文エラー）
+Console.WriteLine();
+Console.WriteLine("------------------------------------------------------------");
+Console.WriteLine("[テスト] 構文エラー捕捉 (work/err_test.zms)");
+string errZmsPath = Path.Combine(workDir, "err_test.zms");
+string errSource = "(i)\r\n(b0)\r\n(m1,1000)(a FM1,1)\r\n(t1) o4 cde @INVALID_CMD\r\n";
+File.WriteAllBytes(errZmsPath, Encoding.GetEncoding(932).GetBytes(errSource));
+var errRes = ZmsV2Engine.Compile(errZmsPath, zmusicX);
+Console.WriteLine($"  Success={errRes.Success}, ReturnCode={errRes.ReturnCode}, Errors={errRes.Errors.Count}");
+foreach (var e in errRes.Errors)
+{
+    Console.WriteLine($"    ERR: {e.FileName}:{e.Line} {e.Message}");
+}
+if (errRes.Errors.Count == 0)
+{
+    Console.WriteLine("  生コンソール出力:");
+    Console.WriteLine(errRes.ConsoleOutput);
+}
+
+Console.WriteLine();
+Console.WriteLine("=== 検証完了 ===");
+return 0;
+
+static void WriteWavHeader(BinaryWriter bw, int sampleRate, short channels, short bitsPerSample, int totalFrames)
+{
+    int dataSize = totalFrames * channels * (bitsPerSample / 8);
+    bw.Write(Encoding.ASCII.GetBytes("RIFF"));
+    bw.Write(36 + dataSize);
+    bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+    bw.Write(Encoding.ASCII.GetBytes("fmt "));
+    bw.Write(16);
+    bw.Write((short)1); // PCM
+    bw.Write(channels);
+    bw.Write(sampleRate);
+    bw.Write(sampleRate * channels * (bitsPerSample / 8));
+    bw.Write((short)(channels * (bitsPerSample / 8)));
+    bw.Write(bitsPerSample);
+    bw.Write(Encoding.ASCII.GetBytes("data"));
+    bw.Write(dataSize);
+}

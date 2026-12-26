@@ -1,0 +1,13 @@
+root = false
+
+[Nise68/*.cs]
+dotnet_diagnostic.CS8981.severity = none
+dotnet_diagnostic.CS8632.severity = none
+dotnet_diagnostic.CS0219.severity = none
+dotnet_diagnostic.CS0414.severity = none
+
+[Sound/X68Sound/*.cs]
+dotnet_diagnostic.CS8981.severity = none
+dotnet_diagnostic.CS8632.severity = none
+dotnet_diagnostic.CS0219.severity = none
+dotnet_diagnostic.CS0414.severity = none
