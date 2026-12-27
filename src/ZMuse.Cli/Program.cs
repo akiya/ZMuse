@@ -36,7 +36,8 @@ bool verifyFixes = args.Contains("--verify-fixes");
 if (verifyFixes)
 {
     Console.WriteLine("[検証] TQ35_P8.ZMS (8bit Signed PCM) & コンソールログ整形 & チャンネルモニタ状態");
-    string tqPath = @"D:\Project\ZMusic\work\1\PCM8\TQ35_P8.ZMS";
+    // ワークディレクトリ配下のテスト用 ZMS ファイルを相対的に解決する
+    string tqPath = Path.Combine(workDir, "1", "PCM8", "TQ35_P8.ZMS");
     if (File.Exists(tqPath))
     {
         var cr = ZmsV2Engine.Compile(tqPath, zmusicX);
