@@ -16,6 +16,12 @@ public sealed class AppSettings
     /// <summary>ZMUSIC v2 の実行ファイル (ZMUSIC.X) パス。</summary>
     public string ZmusicV2ExePath { get; set; } = string.Empty;
 
+    /// <summary>ZPCNV.R (v2) の実行ファイルパス。</summary>
+    public string ZpcnvRExePath { get; set; } = string.Empty;
+
+    /// <summary>環境変数 zmusic に設定する検索フォルダ一覧（セミコロン区切り）。</summary>
+    public string ZmusicEnvPaths { get; set; } = string.Empty;
+
     /// <summary>PCM8 ポリモード (-O) で常駐させるか。</summary>
     public bool Pcm8PolyMode { get; set; }
 
@@ -59,6 +65,11 @@ public sealed class AppSettings
             settings.ZmusicV2ExePath = AutoDetectZmusicV2Path();
         }
 
+        if (string.IsNullOrWhiteSpace(settings.ZpcnvRExePath) || !File.Exists(settings.ZpcnvRExePath))
+        {
+            settings.ZpcnvRExePath = AutoDetectZpcnvRPath(settings.ZmusicV2ExePath);
+        }
+
         return settings;
     }
 
@@ -92,6 +103,54 @@ public sealed class AppSettings
         [
             @"ZMUSIC\Ver2\ZMSC208X\ZMUSIC.X",
             @"ZMUSIC.X",
+        ];
+
+        var roots = new List<string> { Environment.CurrentDirectory, AppContext.BaseDirectory };
+        string? cur = AppContext.BaseDirectory;
+        for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
+        {
+            cur = Path.GetDirectoryName(cur.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (!string.IsNullOrEmpty(cur)) roots.Add(cur);
+        }
+
+        foreach (string r in roots)
+        {
+            foreach (string rel in relativeCandidates)
+            {
+                string cand = Path.Combine(r, rel);
+                if (File.Exists(cand)) return Path.GetFullPath(cand);
+            }
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// ZMUSIC.X の同フォルダや実行ファイル周辺から ZPCNV.R を自動探索する。
+    /// </summary>
+    public static string AutoDetectZpcnvRPath(string? zmusicV2ExePath)
+    {
+        if (!string.IsNullOrWhiteSpace(zmusicV2ExePath))
+        {
+            try
+            {
+                string? dir = Path.GetDirectoryName(zmusicV2ExePath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    string sibling = Path.Combine(dir, "ZPCNV.R");
+                    if (File.Exists(sibling)) return Path.GetFullPath(sibling);
+                }
+            }
+            catch
+            {
+                // 不正パスは無視して周辺探索へフォールバック
+            }
+        }
+
+        string[] relativeCandidates =
+        [
+            @"ZMUSIC\Ver2\ZMSC208X\ZPCNV.R",
+            @"ZPCNV.R",
         ];
 
         var roots = new List<string> { Environment.CurrentDirectory, AppContext.BaseDirectory };

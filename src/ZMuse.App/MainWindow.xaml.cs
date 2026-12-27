@@ -78,6 +78,7 @@ public partial class MainWindow : Window
     private bool _initializing = true;
 
     private CompileResult? _lastCompile;
+    private CancellationTokenSource? _zpdCts;
 
     // チャンネル Mute / Solo / 使用有無状態（FM 0..7, PCM8 8..15）
     private readonly bool[] _fmMute = new bool[8];
@@ -742,7 +743,7 @@ public partial class MainWindow : Window
         CompileResult res;
         try
         {
-            res = ZmsV2Engine.CompileFromText(Editor.Text, fileName, baseDir, _settings.ZmusicV2ExePath);
+            res = ZmsV2Engine.CompileFromText(Editor.Text, fileName, baseDir, _settings.ZmusicV2ExePath, _settings.ZmusicEnvPaths);
         }
         catch (Exception ex)
         {
@@ -857,7 +858,8 @@ public partial class MainWindow : Window
                 cr.SourceMap,
                 _settings.Pcm8PolyMode,
                 startTrk,
-                startOff);
+                startOff,
+                _settings.ZmusicEnvPaths);
             // 再生中は文字入力・改行によるハイライトズレを防ぐため読み取り専用にする
             Editor.IsReadOnly = true;
             FindReplaceBar.UpdateReadOnlyState(true);
@@ -1400,19 +1402,136 @@ public partial class MainWindow : Window
         string outPath = dlg.FileName;
         bool poly = _settings.Pcm8PolyMode;
         string zmusicPath = _settings.ZmusicV2ExePath;
+        string zmusicEnvPaths = _settings.ZmusicEnvPaths;
 
         TxtStatus.Text = "WAV 書き出し中...";
         var progress = new Progress<double>(p => TxtStatus.Text = $"WAV 書き出し中... {p * 100:0}%");
 
         try
         {
-            await Task.Run(() => ZmsV2Engine.ExportWav(cr.ZmdBytes, baseDir, zmusicPath, outPath, 60.0, poly, 44100, progress));
+            await Task.Run(() => ZmsV2Engine.ExportWav(cr.ZmdBytes, baseDir, zmusicPath, outPath, 60.0, poly, 44100, progress, CancellationToken.None, zmusicEnvPaths));
             TxtStatus.Text = $"WAV 書き出し完了: {Path.GetFileName(outPath)}";
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"WAV 書き出しに失敗しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
             TxtStatus.Text = "WAV 書き出し失敗";
+        }
+    }
+
+    private bool EnsureZpcnvRExists()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.ZpcnvRExePath) && File.Exists(_settings.ZpcnvRExePath))
+        {
+            return true;
+        }
+
+        MessageBox.Show(
+            this,
+            "ZPCNV.R のパスが設定されていません。\n環境設定から ZPCNV.R を指定してください。",
+            "ZMuse",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
+        OnOpenSettings(this, new RoutedEventArgs());
+        return !string.IsNullOrWhiteSpace(_settings.ZpcnvRExePath) && File.Exists(_settings.ZpcnvRExePath);
+    }
+
+    private async void OnBuildZpd(object sender, RoutedEventArgs e)
+    {
+        if (_zpdCts != null)
+        {
+            MessageBox.Show(this, "現在 ZPD を作成中です。", "ZMuse", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!EnsureZpcnvRExists()) return;
+
+        string? initialDir = !string.IsNullOrEmpty(_currentFilePath)
+            ? Path.GetDirectoryName(_currentFilePath)
+            : null;
+
+        var openDlg = new OpenFileDialog
+        {
+            Title = "変換元の PCM 定義ファイル (.CNF) を選択",
+            Filter = "ADPCM 定義ファイル (*.cnf)|*.cnf|すべてのファイル (*.*)|*.*",
+            InitialDirectory = initialDir ?? string.Empty
+        };
+        if (openDlg.ShowDialog(this) != true) return;
+
+        string cnfPath = openDlg.FileName;
+        var saveDlg = new SaveFileDialog
+        {
+            Title = "出力先の PCM データ (.ZPD) を指定",
+            Filter = "ZMUSIC PCM データ (*.ZPD)|*.ZPD|すべてのファイル (*.*)|*.*",
+            InitialDirectory = Path.GetDirectoryName(cnfPath) ?? string.Empty,
+            FileName = Path.ChangeExtension(Path.GetFileName(cnfPath), ".ZPD")
+        };
+        if (saveDlg.ShowDialog(this) != true) return;
+
+        string outZpdPath = saveDlg.FileName;
+        string zpcnvPath = _settings.ZpcnvRExePath;
+        string zmusicEnvPaths = _settings.ZmusicEnvPaths;
+
+        using var cts = new CancellationTokenSource();
+        _zpdCts = cts;
+        BtnCancelBackgroundTask.Visibility = Visibility.Visible;
+        TxtStatus.Text = $"ZPD 作成中: {Path.GetFileName(cnfPath)} ...";
+
+        try
+        {
+            ZpcnvResult res = await Task.Run(
+                () => ZpcnvRunner.Convert(cnfPath, outZpdPath, zpcnvPath, zmusicEnvPaths, displayComments: false, cancellationToken: cts.Token),
+                cts.Token);
+
+            TxtLog.Text = res.ConsoleOutput;
+            BottomTabs.SelectedIndex = 1;
+
+            if (res.Cancelled)
+            {
+                TxtStatus.Text = "ZPD 作成を中止しました";
+            }
+            else if (res.Success)
+            {
+                TxtStatus.Text = $"ZPD 作成完了: {Path.GetFileName(res.OutputZpdPath)} ({res.ZpdBytes.Length:N0} bytes, {res.ElapsedMilliseconds:F0}ms)";
+                // 完了を分かりやすく知らせる情報ダイアログを表示する
+                MessageBox.Show(
+                    this,
+                    $"ZPD ファイルの作成が完了しました。\n\n" +
+                    $"出力先: {res.OutputZpdPath}\n" +
+                    $"サイズ: {res.ZpdBytes.Length:N0} bytes\n" +
+                    $"所要時間: {res.ElapsedMilliseconds:F0} ms",
+                    "ZPD 作成完了",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            else
+            {
+                TxtStatus.Text = $"ZPD 作成失敗 (終了コード={res.ReturnCode})";
+                MessageBox.Show(this, $"ZPD 作成に失敗しました (終了コード={res.ReturnCode})。\nログタブを確認してください。", "ZPCNV.R エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            TxtStatus.Text = "ZPD 作成を中止しました";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"ZPD 作成中に例外が発生しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            TxtStatus.Text = "ZPD 作成失敗";
+        }
+        finally
+        {
+            _zpdCts = null;
+            BtnCancelBackgroundTask.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnCancelBackgroundTask(object sender, RoutedEventArgs e)
+    {
+        if (_zpdCts != null && !_zpdCts.IsCancellationRequested)
+        {
+            TxtStatus.Text = "ZPD 作成を中止しています...";
+            _zpdCts.Cancel();
         }
     }
 
@@ -1440,6 +1559,7 @@ public partial class MainWindow : Window
             e.Cancel = true;
             return;
         }
+        _zpdCts?.Cancel();
         _uiTimer.Stop();
         _keyboardWindow?.Close();
         _player.Dispose();

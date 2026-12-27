@@ -78,7 +78,7 @@ namespace MDPlayer.Driver.ZMS.nise68
 
 
         public int LoadRun(string filename, string option, uint startAddress, bool dispReg = false, bool useStepCounter = false, bool dispStepCounter = false,
-    long MaxStepCounter = 100_000_000, long StartStepCounterForDispStep = 0)
+    long MaxStepCounter = 100_000_000, long StartStepCounterForDispStep = 0, CancellationToken cancellationToken = default)
         {
             //Log.SetLogLevel(LogLevel.Trace);
 
@@ -96,6 +96,10 @@ namespace MDPlayer.Driver.ZMS.nise68
             {
                 while (step < MaxStepCounter && !hmn.programTerminate)
                 {
+                    if ((step & 0xFFF) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
                     waitClock += StepExecute();
                     step++;
                     if (step < StartStepCounterForDispStep) continue;
@@ -104,8 +108,13 @@ namespace MDPlayer.Driver.ZMS.nise68
             }
             else
             {
+                long execCount = 0;
                 while (!hmn.programTerminate)
                 {
+                    if ((++execCount & 0xFFF) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
                     waitClock += StepExecute();
                     DebugStep(dispReg);
                 }

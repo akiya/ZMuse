@@ -32,6 +32,122 @@ var targets = new (string Name, string RelPath, bool PolyMode, string WavName)[]
     ("AB2_City202", @"ZMUSIC\Sample\AB2_CITY\AB2_City202.ZMS", false, "ab2_city202.wav"),
 };
 
+bool testZpcnv = args.Contains("--test-zpcnv");
+if (testZpcnv)
+{
+    Console.WriteLine("=== ZPCNV.R (CNF -> ZPD) 動作検証 ===");
+    string zpcnvR = Path.Combine(root, "ZMUSIC", "Ver2", "ZMSC208X", "ZPCNV.R");
+    if (!File.Exists(zpcnvR))
+    {
+        Console.Error.WriteLine($"ZPCNV.R が見つかりません: {zpcnvR}");
+        return 1;
+    }
+
+    int failures = 0;
+
+    // テスト1: GR2TTN.CNF (ピッチシフト・ミックス・カット・3バンク)
+    string gr2Cnf = Path.Combine(root, "ZMUSIC", "Sample", "GR2TTN", "GR2TTN.CNF");
+    string gr2Out = Path.Combine(workDir, "test_gr2ttn.zpd");
+    string gr2Ref = Path.Combine(root, "ZMUSIC", "Sample", "GR2TTN", "GR2TTN.ZPD");
+    Console.WriteLine();
+    Console.WriteLine($"[テスト1] GR2TTN.CNF -> {gr2Out}");
+    if (File.Exists(gr2Cnf))
+    {
+        var r1 = ZpcnvRunner.Convert(gr2Cnf, gr2Out, zpcnvR);
+        Console.WriteLine($"  Success={r1.Success}, Cancelled={r1.Cancelled}, RC={r1.ReturnCode}, Size={r1.ZpdBytes.Length:N0} bytes, Elapsed={r1.ElapsedMilliseconds:F1}ms");
+        foreach (var line in r1.ConsoleOutput.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (!string.IsNullOrWhiteSpace(line)) Console.WriteLine($"    | {line}");
+        }
+        if (!r1.Success) failures++;
+        if (r1.Success && File.Exists(gr2Ref))
+        {
+            byte[] refBytes = File.ReadAllBytes(gr2Ref);
+            bool exact = r1.ZpdBytes.AsSpan().SequenceEqual(refBytes);
+            Console.WriteLine($"  参照 ZPD 比較 ({refBytes.Length:N0} bytes): 完全一致={exact}");
+            if (!exact)
+            {
+                int diffPos = FirstDiffIndex(r1.ZpdBytes, refBytes);
+                Console.WriteLine($"    先頭差異位置: 0x{diffPos:X}");
+            }
+        }
+    }
+    else
+    {
+        Console.WriteLine("  スキップ: GR2TTN.CNF が見つかりません");
+    }
+
+    // テスト2: TQ_ADP.CNF + 環境変数 zmusic による PCM フォルダ解決
+    string tqCnf = Path.Combine(workDir, "TQ", "TQ_ADP.CNF");
+    string tqAdpcmDir = Path.Combine(workDir, "TQ", "adpcm");
+    string tqOut = Path.Combine(workDir, "test_tq_adp.zpd");
+    string tqRef = Path.Combine(workDir, "TQ", "TQ_ADP.ZPD");
+    Console.WriteLine();
+    Console.WriteLine($"[テスト2] TQ_ADP.CNF (zmusic={tqAdpcmDir}) -> {tqOut}");
+    if (File.Exists(tqCnf) && Directory.Exists(tqAdpcmDir))
+    {
+        var r2 = ZpcnvRunner.Convert(tqCnf, tqOut, zpcnvR, zmusicEnvPaths: tqAdpcmDir);
+        Console.WriteLine($"  Success={r2.Success}, Cancelled={r2.Cancelled}, RC={r2.ReturnCode}, Size={r2.ZpdBytes.Length:N0} bytes, Elapsed={r2.ElapsedMilliseconds:F1}ms");
+        foreach (var line in r2.ConsoleOutput.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (!string.IsNullOrWhiteSpace(line)) Console.WriteLine($"    | {line}");
+        }
+        if (!r2.Success) failures++;
+        if (r2.Success && File.Exists(tqRef))
+        {
+            byte[] refBytes = File.ReadAllBytes(tqRef);
+            bool exact = r2.ZpdBytes.AsSpan().SequenceEqual(refBytes);
+            Console.WriteLine($"  参照 ZPD 比較 ({refBytes.Length:N0} bytes): 完全一致={exact}");
+            if (!exact)
+            {
+                int diffPos = FirstDiffIndex(r2.ZpdBytes, refBytes);
+                Console.WriteLine($"    先頭差異位置: 0x{diffPos:X}");
+            }
+        }
+    }
+    else
+    {
+        Console.WriteLine("  スキップ: TQ_ADP.CNF または adpcm ディレクトリが見つかりません");
+    }
+
+    // テスト3: CancellationToken によるキャンセル検証
+    Console.WriteLine();
+    Console.WriteLine("[テスト3] CancellationToken キャンセル検証");
+    if (File.Exists(gr2Cnf))
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var r3 = ZpcnvRunner.Convert(gr2Cnf, Path.Combine(workDir, "test_cancel.zpd"), zpcnvR, cancellationToken: cts.Token);
+        Console.WriteLine($"  Cancelled={r3.Cancelled}, Success={r3.Success}, Elapsed={r3.ElapsedMilliseconds:F1}ms");
+        if (!r3.Cancelled || r3.Success) failures++;
+    }
+
+    // テスト4: ZMUSIC.X で環境変数 zmusic を渡しても正常にコンパイル・再生初期化できること
+    Console.WriteLine();
+    Console.WriteLine("[テスト4] ZMUSIC.X 環境変数 zmusic 受け渡し確認");
+    string bfCheck = Path.Combine(root, @"ZMUSIC\Sample\BF07_\BF07_.ZMS");
+    if (File.Exists(bfCheck))
+    {
+        var crEnv = ZmsV2Engine.Compile(bfCheck, zmusicX, zmusicEnvPaths: tqAdpcmDir);
+        Console.WriteLine($"  Compile(with zmusic env): Success={crEnv.Success}, ZMD={crEnv.ZmdBytes.Length} bytes");
+        if (!crEnv.Success) failures++;
+    }
+
+    Console.WriteLine();
+    Console.WriteLine($"=== 検証完了 (失敗={failures}) ===");
+    return failures == 0 ? 0 : 1;
+
+    static int FirstDiffIndex(byte[] a, byte[] b)
+    {
+        int n = Math.Min(a.Length, b.Length);
+        for (int i = 0; i < n; i++)
+        {
+            if (a[i] != b[i]) return i;
+        }
+        return n;
+    }
+}
+
 bool verifyFixes = args.Contains("--verify-fixes");
 if (verifyFixes)
 {

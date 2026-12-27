@@ -24,6 +24,7 @@
         <MenuItem Header="名前を付けて保存(_A)..." InputGestureText="Ctrl+Shift+S" Click="OnSaveFileAs" />
         <Separator />
         <MenuItem Header="WAV 書き出し(_W)..." Click="OnExportWav" />
+        <MenuItem Header="ZPD 作成 (ZPCNV.R)(_Z)..." Click="OnBuildZpd" />
         <Separator />
         <MenuItem Header="終了(_X)" Click="OnExit" />
       </MenuItem>
@@ -124,6 +125,18 @@
     <StatusBar DockPanel.Dock="Bottom" Background="#007ACC" Foreground="#FFFFFF" Padding="6,2">
       <StatusBarItem>
         <TextBlock x:Name="TxtStatus" Text="準備完了" FontWeight="Bold" />
+      </StatusBarItem>
+      <StatusBarItem>
+        <Button x:Name="BtnCancelBackgroundTask"
+                Content="中止"
+                Padding="8,0"
+                Margin="4,0,0,0"
+                FontSize="11"
+                Background="#A32C2C"
+                Foreground="#FFFFFF"
+                BorderThickness="0"
+                Visibility="Collapsed"
+                Click="OnCancelBackgroundTask" />
       </StatusBarItem>
       <Separator Background="#55FFFFFF" />
       <StatusBarItem>

@@ -63,13 +63,14 @@ public sealed class ZmsAudioPlayer : IDisposable
         ZmsSourceMap? sourceMap,
         bool pcm8PolyMode,
         int startTrackIndex = -1,
-        int startZmdOffset = -1)
+        int startZmdOffset = -1,
+        string? zmusicEnvPaths = null)
     {
         Stop();
 
         lock (_stateSync)
         {
-            _engine.LoadAndPlay(zmdBytes, baseDir, zmusicXPath, sourceMap, pcm8PolyMode, DefaultSampleRate);
+            _engine.LoadAndPlay(zmdBytes, baseDir, zmusicXPath, sourceMap, pcm8PolyMode, DefaultSampleRate, zmusicEnvPaths);
 
             if (startTrackIndex >= 0 && startZmdOffset >= 0)
             {

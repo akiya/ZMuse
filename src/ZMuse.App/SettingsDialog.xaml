@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="設定 - ZMuse"
         Icon="pack://application:,,,/Assets/ZMuse.ico"
-        Width="560" Height="340"
+        Width="600" Height="465"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="#252526"
@@ -13,12 +13,16 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <TextBlock Grid.Row="0" Text="ZMUSIC v2 実行ファイル (ZMUSIC.X)" Margin="0,0,0,6" FontWeight="Bold" />
-    <Grid Grid.Row="1" Margin="0,0,0,14">
+    <Grid Grid.Row="1" Margin="0,0,0,12">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
@@ -30,10 +34,43 @@
                BorderBrush="#3E3E42"
                Padding="6,4"
                VerticalContentAlignment="Center" />
-      <Button Grid.Column="1" Content="参照..." Width="72" Margin="8,0,0,0" Click="OnBrowseZmusicV2" />
+      <Button Grid.Column="1" Content="参照..." Width="84" Margin="8,0,0,0" Click="OnBrowseZmusicV2" />
     </Grid>
 
-    <StackPanel Grid.Row="2" Orientation="Vertical">
+    <TextBlock Grid.Row="2" Text="ZPCNV.R 実行ファイル (ZPD 作成用)" Margin="0,0,0,6" FontWeight="Bold" />
+    <Grid Grid.Row="3" Margin="0,0,0,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBox x:Name="TxtZpcnvRPath"
+               Grid.Column="0"
+               Background="#1E1E1E"
+               Foreground="#EAEAEA"
+               BorderBrush="#3E3E42"
+               Padding="6,4"
+               VerticalContentAlignment="Center" />
+      <Button Grid.Column="1" Content="参照..." Width="84" Margin="8,0,0,0" Click="OnBrowseZpcnvR" />
+    </Grid>
+
+    <TextBlock Grid.Row="4" Text="環境変数 zmusic (PCM / ZPD 検索フォルダ、セミコロン区切り)" Margin="0,0,0,6" FontWeight="Bold" />
+    <Grid Grid.Row="5" Margin="0,0,0,14">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBox x:Name="TxtZmusicEnvPaths"
+               Grid.Column="0"
+               Background="#1E1E1E"
+               Foreground="#EAEAEA"
+               BorderBrush="#3E3E42"
+               Padding="6,4"
+               VerticalContentAlignment="Center"
+               ToolTip="ZMUSIC.X / ZPCNV.R がファイル探索時に参照する環境変数 zmusic のフォルダ一覧（; 区切り）" />
+      <Button Grid.Column="1" Content="フォルダ追加..." Width="84" Margin="8,0,0,0" Click="OnAddZmusicEnvFolder" />
+    </Grid>
+
+    <StackPanel Grid.Row="6" Orientation="Vertical">
       <CheckBox x:Name="ChkPcm8Poly"
                 Content="PCM8 ポリモード (-O) で常駐させる"
                 Foreground="#EAEAEA"
@@ -64,7 +101,7 @@
       </Border>
     </StackPanel>
 
-    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+    <StackPanel Grid.Row="8" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="OK" Width="88" Background="#0E639C" Click="OnOk" IsDefault="True" />
       <Button Content="キャンセル" Width="88" Margin="8,0,0,0" Click="OnCancel" IsCancel="True" />
     </StackPanel>

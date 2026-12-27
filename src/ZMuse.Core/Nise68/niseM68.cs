@@ -5972,9 +5972,9 @@ namespace MDPlayer.Driver.ZMS.nise68
             }
 
             //flag
-            //reg.X
-            reg.N = false;
-            reg.Z = true;
+            //reg.X（変化なし）
+            reg.SetN(ans);
+            reg.SetZ(ans);
             reg.V = false;
             reg.C = false;
 
@@ -9801,9 +9801,132 @@ namespace MDPlayer.Driver.ZMS.nise68
             return cycle;
         }
 
+        /// <summary>
+        /// SUB.l Dn,&lt;ea&gt; のエミュレーション実装（ZPCNV.R のサイズ減算処理で使用）。
+        /// </summary>
         private int CsublDn(ushort n)
         {
-            throw new NotImplementedException();
+#if DEBUG_M68
+            string nimo = "SUB.l ";
+#endif
+
+            int cycle = 0;
+
+            int dr = (n & 0x0e00) >> 9;
+            int sm = (n & 0x0038) >> 3;
+            int sr = (n & 0x0007);
+
+            // src
+            UInt32 src = reg.GetDl(dr);
+#if DEBUG_M68
+            nimo += string.Format("D{0},", dr);
+#endif
+
+            UInt32 dst = 0;
+            UInt32 ans = 0;
+
+            UInt16 vw;
+            bool isA;
+            int ni;
+            bool isL;
+            UInt32 IX;
+            UInt32 ptr;
+
+            cycle = sm;
+            switch (sm)
+            {
+                case 2://(An)
+#if DEBUG_M68
+                    nimo += string.Format("(A{0})", sr);
+#endif
+                    dst = mem.PeekL(reg.A[sr]);
+                    ans = (UInt32)((Int64)dst - (Int64)src);
+                    mem.PokeL(reg.A[sr], ans);
+                    break;
+                case 3://(An)+
+#if DEBUG_M68
+                    nimo += string.Format("(A{0})+", sr);
+#endif
+                    dst = mem.PeekL(reg.A[sr]);
+                    ans = (UInt32)((Int64)dst - (Int64)src);
+                    mem.PokeL(reg.A[sr], ans);
+                    reg.A[sr] += 4;
+                    break;
+                case 4://-(An)
+#if DEBUG_M68
+                    nimo += string.Format("-(A{0})", sr);
+#endif
+                    reg.A[sr] -= 4;
+                    dst = mem.PeekL(reg.A[sr]);
+                    ans = (UInt32)((Int64)dst - (Int64)src);
+                    mem.PokeL(reg.A[sr], ans);
+                    break;
+                case 5://d16(An)
+                    Int16 d16 = (Int16)FetchW();
+#if DEBUG_M68
+                    nimo += string.Format("${0:x04}(A{1})", d16, sr);
+#endif
+                    ptr = (UInt32)(reg.A[sr] + d16);
+                    dst = mem.PeekL(ptr);
+                    ans = (UInt32)((Int64)dst - (Int64)src);
+                    mem.PokeL(ptr, ans);
+                    break;
+                case 6://d8(An,IX)
+                    vw = FetchW();
+                    isA = (vw & 0x8000) != 0;
+                    ni = (vw & 0x7000) >> 12;
+                    isL = (vw & 0x0800) != 0;
+                    IX = (isA ? reg.A[ni] : reg.D[ni]);
+#if DEBUG_M68
+                    nimo += string.Format("${0:x02}(A{1},{2}{3}.{4})", (byte)vw, sr, isA ? "A" : "D", ni, isL ? "l" : "w");
+#endif
+                    if (!isL) ptr = (UInt32)(reg.A[sr] + ((sbyte)(byte)vw) + (Int16)(UInt16)IX);
+                    else ptr = (UInt32)(reg.A[sr] + ((sbyte)(byte)vw) + IX);
+                    dst = mem.PeekL(ptr);
+                    ans = (UInt32)((Int64)dst - (Int64)src);
+                    mem.PokeL(ptr, ans);
+                    break;
+                case 7://etc.
+                    switch (sr)
+                    {
+                        case 0://Abs.W
+                            ptr = (UInt32)(Int16)FetchW();
+#if DEBUG_M68
+                            nimo += string.Format("${0:x04}", (UInt16)ptr);
+#endif
+                            dst = mem.PeekL(ptr);
+                            ans = (UInt32)((Int64)dst - (Int64)src);
+                            mem.PokeL(ptr, ans);
+                            break;
+                        case 1://Abs.L
+                            ptr = FetchL();
+#if DEBUG_M68
+                            nimo += string.Format("${0:x08}", (UInt32)ptr);
+#endif
+                            dst = mem.PeekL(ptr);
+                            ans = (UInt32)((Int64)dst - (Int64)src);
+                            mem.PokeL(ptr, ans);
+                            cycle = 8;
+                            break;
+                    }
+                    break;
+            }
+
+            // flag
+            reg.SetN(ans);
+            reg.SetZ(ans);
+            reg.SetVcmp(src, dst, ans);
+            reg.SetCcmp(src, dst, ans);
+            reg.X = reg.C;
+
+            // cycle
+            cycle = cy.Sub_lDn[cycle];
+
+#if DEBUG_M68
+            Log.WriteLine(LogLevel.Trace, nimo);
+#endif
+
+            return cycle;
         }
 
         private int Csubb(ushort n)

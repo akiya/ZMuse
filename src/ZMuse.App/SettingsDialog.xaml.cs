@@ -16,6 +16,8 @@ public partial class SettingsDialog : Window
         _settings = settings;
 
         TxtZmusicV2Path.Text = settings.ZmusicV2ExePath;
+        TxtZpcnvRPath.Text = settings.ZpcnvRExePath;
+        TxtZmusicEnvPaths.Text = settings.ZmusicEnvPaths;
         ChkPcm8Poly.IsChecked = settings.Pcm8PolyMode;
 
         // インストール済みフォントを名前順で列挙
@@ -49,6 +51,35 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void OnBrowseZpcnvR(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "ZPCNV.R を選択",
+            Filter = "X68000 実行ファイル (*.R)|*.R|すべてのファイル (*.*)|*.*",
+            FileName = "ZPCNV.R"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            TxtZpcnvRPath.Text = dlg.FileName;
+        }
+    }
+
+    private void OnAddZmusicEnvFolder(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = "環境変数 zmusic に追加するフォルダを選択"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            string current = TxtZmusicEnvPaths.Text.Trim();
+            TxtZmusicEnvPaths.Text = string.IsNullOrEmpty(current)
+                ? dlg.FolderName
+                : current.TrimEnd(';') + ";" + dlg.FolderName;
+        }
+    }
+
     private void OnFontPreviewChanged(object sender, RoutedEventArgs e)
     {
         if (!_initialized) return;
@@ -70,6 +101,8 @@ public partial class SettingsDialog : Window
     private void OnOk(object sender, RoutedEventArgs e)
     {
         _settings.ZmusicV2ExePath = TxtZmusicV2Path.Text.Trim();
+        _settings.ZpcnvRExePath = TxtZpcnvRPath.Text.Trim();
+        _settings.ZmusicEnvPaths = TxtZmusicEnvPaths.Text.Trim();
         _settings.Pcm8PolyMode = ChkPcm8Poly.IsChecked == true;
         if (CmbFontFamily.SelectedItem is string familyName && !string.IsNullOrWhiteSpace(familyName))
         {

@@ -14,6 +14,18 @@ namespace MDPlayer.Driver.ZMS.nise68
         //private string crntDir;
 
         public Dictionary<string, vFileInfo> vDrive = new Dictionary<string, vFileInfo>();
+        // 環境変数 zmusic などから追加された仮想ディレクトリマウント一覧
+        private readonly List<(string VirtualPrefix, string PhysicalDir)> _mounts = new List<(string, string)>();
+
+        /// <summary>
+        /// 仮想ディレクトリ（例: Z:\0）を物理ディレクトリへマウントする。
+        /// </summary>
+        public void AddMount(string virtualPrefix, string physicalDir)
+        {
+            string v = virtualPrefix.Trim().ToUpper().TrimEnd('\\');
+            string p = Path.GetFullPath(physicalDir).TrimEnd('\\');
+            _mounts.Add((v, p));
+        }
 
         /// <summary>
         /// コンストラクタ
@@ -124,6 +136,22 @@ namespace MDPlayer.Driver.ZMS.nise68
 
         private string ConvertPhisicalFileName(string vFull)
         {
+            // 追加マウント（環境変数 zmusic の検索フォルダ等）を優先して解決する
+            string normalized = vFull.ToUpper();
+            foreach (var (prefix, physicalDir) in _mounts)
+            {
+                if (string.Equals(normalized, prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return physicalDir;
+                }
+                string prefixWithSlash = prefix + "\\";
+                if (normalized.StartsWith(prefixWithSlash, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rel = vFull.Substring(prefixWithSlash.Length);
+                    return Path.Combine(physicalDir, rel);
+                }
+            }
+
             string vPath = Path.GetDirectoryName(vFull);
             if (vPath.IndexOf(vDir) != 0)
             {

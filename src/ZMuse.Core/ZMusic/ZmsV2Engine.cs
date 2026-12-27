@@ -212,9 +212,39 @@ public sealed partial class ZmsV2Engine : IDisposable
     }
 
     /// <summary>
+    /// 環境変数 zmusic に設定する検索ディレクトリ一覧（";" または改行区切り）を
+    /// 仮想ドライブ (Z:\0, Z:\1, ...) にマウントし、niseHuman.EnvVars["zmusic"] へ設定する。
+    /// ZMUSIC.X / ZPCNV.R の search_env は変数名 "zmusic"（小文字）を厳密一致で参照する。
+    /// </summary>
+    internal static void ApplyZmusicEnvPaths(nise68 nise, FileMng fileMng, string? zmusicEnvPaths)
+    {
+        if (string.IsNullOrWhiteSpace(zmusicEnvPaths)) return;
+
+        var dirs = zmusicEnvPaths
+            .Split(new[] { ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .Where(p => !string.IsNullOrEmpty(p) && Directory.Exists(p))
+            .Select(p => Path.GetFullPath(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (dirs.Count == 0) return;
+
+        var virtualDirs = new List<string>(dirs.Count);
+        for (int i = 0; i < dirs.Count; i++)
+        {
+            string virtualPrefix = $"Z:\\{i}";
+            fileMng.AddMount(virtualPrefix, dirs[i]);
+            virtualDirs.Add(virtualPrefix);
+        }
+
+        nise.hmn.EnvVars["zmusic"] = string.Join(";", virtualDirs);
+    }
+
+    /// <summary>
     /// ファイルパス指定で ZMS をコンパイルする。
     /// </summary>
-    public static CompileResult Compile(string zmsPath, string zmusicXPath)
+    public static CompileResult Compile(string zmsPath, string zmusicXPath, string? zmusicEnvPaths = null)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -225,13 +255,13 @@ public sealed partial class ZmsV2Engine : IDisposable
         string dir = Path.GetDirectoryName(fullZmsPath) ?? Environment.CurrentDirectory;
         string zmsName = Path.GetFileName(fullZmsPath);
         byte[] zmsBytes = File.ReadAllBytes(fullZmsPath);
-        return CompileFromBytes(zmsBytes, zmsName, dir, zmusicXPath);
+        return CompileFromBytes(zmsBytes, zmsName, dir, zmusicXPath, zmusicEnvPaths);
     }
 
     /// <summary>
     /// エディタ上の未保存テキストを Shift_JIS エンコードして直接コンパイルする。
     /// </summary>
-    public static CompileResult CompileFromText(string zmsText, string virtualFileName, string baseDir, string zmusicXPath)
+    public static CompileResult CompileFromText(string zmsText, string virtualFileName, string baseDir, string zmusicXPath, string? zmusicEnvPaths = null)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         // X68000 / ZMUSIC は CRLF を前提とするため改行を正規化
@@ -243,10 +273,10 @@ public sealed partial class ZmsV2Engine : IDisposable
         {
             safeName = Path.ChangeExtension(safeName, ".zms");
         }
-        return CompileFromBytes(zmsBytes, safeName, baseDir, zmusicXPath);
+        return CompileFromBytes(zmsBytes, safeName, baseDir, zmusicXPath, zmusicEnvPaths);
     }
 
-    private static CompileResult CompileFromBytes(byte[] zmsBytes, string zmsName, string baseDir, string zmusicXPath)
+    private static CompileResult CompileFromBytes(byte[] zmsBytes, string zmsName, string baseDir, string zmusicXPath, string? zmusicEnvPaths)
     {
         if (!File.Exists(zmusicXPath))
             throw new FileNotFoundException("ZMUSIC.X が見つかりません。", zmusicXPath);
@@ -262,6 +292,8 @@ public sealed partial class ZmsV2Engine : IDisposable
         nise.SetMIDI((_, _) => 0, 44100);
         nise.SetSCC_A((_, _) => 0, 44100);
         nise.Init(null, true, fileMng);
+        // 環境変数 zmusic を設定（ZMUSIC.X のインクルード／データ探索用）
+        ApplyZmusicEnvPaths(nise, fileMng, zmusicEnvPaths);
 
         var consoleStream = new MemoryStream();
         var tracker = new ZmsSourceMap.CompilerTracker(zmsName, zmdName, zmsBytes, () => nise.reg.A[0]);
@@ -327,7 +359,8 @@ public sealed partial class ZmsV2Engine : IDisposable
         string zmusicXPath,
         ZmsSourceMap? sourceMap = null,
         bool pcm8PolyMode = false,
-        int sampleRate = 44100)
+        int sampleRate = 44100,
+        string? zmusicEnvPaths = null)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -382,6 +415,8 @@ public sealed partial class ZmsV2Engine : IDisposable
             _nise68.SetMIDI((_, _) => 0, sampleRate);
             _nise68.SetSCC_A((_, _) => 0, sampleRate);
             _nise68.Init(new List<string> { safeBaseDir }, true, _fileMng);
+            // 環境変数 zmusic を設定（ZMUSIC.X の ZPD 探索用）
+            ApplyZmusicEnvPaths(_nise68, _fileMng, zmusicEnvPaths);
 
             _nise68.hmn.memMng = new memMng((uint)(0x0001_2000 + (9212 + 2048) * 1024 + zmusicBytes.Length));
 
@@ -780,11 +815,12 @@ public sealed partial class ZmsV2Engine : IDisposable
         bool pcm8PolyMode = false,
         int sampleRate = 44100,
         IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? zmusicEnvPaths = null)
     {
         int totalFrames = (int)Math.Max(1, Math.Round(durationSeconds * sampleRate));
         using var engine = new ZmsV2Engine();
-        engine.LoadAndPlay(zmdBytes, baseDir, zmusicXPath, null, pcm8PolyMode, sampleRate);
+        engine.LoadAndPlay(zmdBytes, baseDir, zmusicXPath, null, pcm8PolyMode, sampleRate, zmusicEnvPaths);
 
         int chunkFrames = sampleRate / 10; // 0.1秒単位
         short[] chunk = new short[chunkFrames * 2];
@@ -1194,7 +1230,7 @@ public sealed partial class ZmsV2Engine : IDisposable
     /// X68000 コンソール出力の生バイト列から ANSI エスケープシーケンス・外字を除去し、
     /// $F3 半角2倍角プリフィックスを展開して Shift_JIS でデコードする。
     /// </summary>
-    private static string DecodeX68ConsoleOutput(byte[] raw)
+    internal static string DecodeX68ConsoleOutput(byte[] raw)
     {
         if (raw.Length == 0) return string.Empty;
 

@@ -45,6 +45,8 @@ namespace MDPlayer.Driver.ZMS.nise68
         private string currentWorkPath = "C:\\";//niseHumanにC:\\と思わせる実際のパス
         //public Dictionary<string, byte[]> fb = new Dictionary<string, byte[]>();
         private List<string> envZPDs;
+        // 仮想環境変数（キー名は ZMUSIC / ZPCNV の search_env が厳密一致で見るため大文字小文字を保持）
+        public Dictionary<string, string> EnvVars { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
         private FileMng fileMng;
 
         public class procInfo
@@ -72,7 +74,7 @@ namespace MDPlayer.Driver.ZMS.nise68
                 //0x00
                 exit,null,putchar,null,  null,null,null,inkey,  null,print,null,null,  null,null,null,drvctrl,
                 //0x10
-                null,null,null,null,  null,null,null,null,  null,null,null,null,  null,null,fputs,null,
+                null,null,null,null,  null,null,null,null,  null,null,null,null,  null,fputc,fputs,allclose,
                 //0x20
                 super,null,null,conctrl,  null,intvcs,null,null,  null,null,null,null,  null,null,null,null,
                 //0x30
@@ -80,15 +82,15 @@ namespace MDPlayer.Driver.ZMS.nise68
 
                 //0x40
                 write,delete,seek,null,  null,null,null,null,  malloc,mfree,setblock,exec,  exit2,null,files,null,
-                //0x50
-                null,getpsp,null,null,  null,null,null,null,  null,null,null,null,  null,null,null,null,
+                //0x50（Human68k 2.x 互換番号: $FF57=_FILEDATE, $FF58=_MALLOC2）
+                null,getpsp,null,null,  null,null,null,filedate,  malloc2,null,maketmp,null,  null,null,null,null,
                 //0x60
                 null,null,null,null,  null,null,null,null,  null,null,null,null,  null,null,null,null,
                 //0x70
                 null,null,null,null,  null,null,null,null,  null,null,null,null,  null,null,null,null,
 
                 //0x80
-                null,getpsp,null,null,  null,null,null,filedate,  null,null,maketmp,null,  null,null,null,null,
+                null,getpsp,null,null,  null,null,null,filedate,  malloc2,null,maketmp,null,  null,null,null,null,
                 //0x90
                 null,null,null,null,  null,null,null,null,  null,null,null,null,  null,null,null,null,
                 //0xa0
@@ -312,7 +314,22 @@ namespace MDPlayer.Driver.ZMS.nise68
         private void MakeEnv(uint envAddress, uint envSize)
         {
             mem.PokeL(envAddress + 0x00, envSize);//サイズ格納
-            mem.PokeB(envAddress + 0x04, 0);//終端
+            uint pos = envAddress + 0x04;
+            uint endLimit = envAddress + envSize - 1; // 末尾終端 \0 の 1 バイトを確保
+
+            foreach (var kv in EnvVars)
+            {
+                if (string.IsNullOrEmpty(kv.Key)) continue;
+                byte[] entry = enc.GetSjisArrayFromString($"{kv.Key}={kv.Value}");
+                if (pos + (uint)entry.Length + 1 > endLimit) break;
+                for (int i = 0; i < entry.Length; i++)
+                {
+                    mem.PokeB(pos++, entry[i]);
+                }
+                mem.PokeB(pos++, 0);
+            }
+
+            mem.PokeB(pos, 0);//終端
         }
 
         private void MakePSP(uint startAddress, uint length, uint processID, uint progSize)
@@ -388,7 +405,12 @@ namespace MDPlayer.Driver.ZMS.nise68
         {
             try
             {
-                tblFunc[(byte)n]();
+                var fn = tblFunc[(byte)n];
+                if (fn == null)
+                {
+                    throw new NotImplementedException($"DOS コール未実装: ${n:X4} (PC=${reg.PC:X8})");
+                }
+                fn();
             }
             catch
             {
@@ -479,6 +501,27 @@ namespace MDPlayer.Driver.ZMS.nise68
             reg.D[0] = 0b0000_0010;
         }
 
+        /// <summary>
+        /// DOS _FPUTC ($FF1D): 指定ハンドルへ 1 バイト出力する。
+        /// </summary>
+        private void fputc()
+        {
+            Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF1D fputc");
+            UInt16 code = mem.PeekW(reg.A[7] + 0);
+            UInt16 fileno = mem.PeekW(reg.A[7] + 2);
+
+            if (fileno == 1 || fileno == 2)
+            {
+                byte b = (byte)(code & 0xFF);
+                consoleTextBuf.Add(b);
+                if (b == 0x0A)
+                {
+                    FlushConsoleBuf();
+                }
+            }
+            reg.D[0] = 0;
+        }
+
         private void fputs()
         {
             Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF1E fputs");
@@ -500,6 +543,22 @@ namespace MDPlayer.Driver.ZMS.nise68
             string text = enc.GetStringFromSjisArray(raw);
             OnConsolePrint?.Invoke(text);
             Log.Write(LogLevel.Information, text.Replace("{", "{{").Replace("}", "}}"));//通常のコンソール出力
+        }
+
+        /// <summary>
+        /// DOS _ALLCLOSE ($FF1F): オープン中の全ファイルハンドルを閉じる。
+        /// </summary>
+        private void allclose()
+        {
+            Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF1F allclose");
+            for (int i = 0; i < fi.Length; i++)
+            {
+                if (fi[i] != null && fi[i].IsOpen)
+                {
+                    fi[i].IsOpen = false;
+                }
+            }
+            reg.D[0] = 0;
         }
 
         private void super()
@@ -658,9 +717,9 @@ namespace MDPlayer.Driver.ZMS.nise68
 
             reg.D[0] = unchecked((uint)(-1));
 
-            if (ATR != 0x20)
+            if (ATR != 0x20 && ATR != 0x00)
             {
-                //読み込みのみサポート失敗
+                //通常ファイル作成のみサポート
                 return;
             }
 
@@ -670,35 +729,15 @@ namespace MDPlayer.Driver.ZMS.nise68
             {
                 if (fi[i] == null) fi[i] = new FileIni();
                 if (fi[i].IsOpen) continue;
-                //File.Create(physicalFn).Close();
 
                 fileHandle = i;
                 fi[i].IsTemp = false;
                 fi[i].IsOpen = true;
                 fi[i].filename = fn;
                 fi[i].ptr = 0;
-                //fi[i].dat = File.ReadAllBytes(fn);
-                byte[] dat;
-                //if (fb.ContainsKey(physicalFn))
-                //{
-                //    dat = fb[physicalFn];
-                //}
-                //else
-                //{
-                //    if (File.Exists(physicalFn))
-                //    {
-                //        dat = File.ReadAllBytes(physicalFn);
-                //    }
-                //    else
-                //    {
-                //        dat= new byte[0];
-                //    }
-                //    fb.Add(physicalFn, dat);
-                //}
-                dat = fileMng.VReadAllBytes(fn);
-                if(dat==null)
-                    fi[i].memoryStream = new MemoryStream(new byte[0]);
-                else fi[i].memoryStream = new MemoryStream(dat);
+                // _CREATE は既存ファイルがあっても 0 バイトに切り詰める（truncate）
+                fi[i].memoryStream = new MemoryStream();
+                fileMng.SetVFile(fn, Array.Empty<byte>());
                 break;
             }
             if (fileHandle < 0) return;
@@ -868,33 +907,25 @@ namespace MDPlayer.Driver.ZMS.nise68
             if (!fi[fileno].IsOpen) return;
 
             int i = 0;
-            List<byte> data = new List<byte>();
+            byte[] data = new byte[size];
 
-            for (; i < size; i++) data.Add(mem.PeekB((uint)(dataPtr + i)));
-            //string physicalFn = GetPhysicalFn(fi[fileno].filename);
-
-            //if (fb.ContainsKey(physicalFn))
-            //{
-            //    byte[] f = fb[physicalFn];// File.ReadAllBytes(physicalFn);
-            //    int nSize = f.Length + data.Count - fi[fileno].ptr;
-            //    byte[] nf = new byte[nSize];
-            //    Array.Copy(data.ToArray(), 0, nf, fi[fileno].ptr, data.Count);
-            //    fb[physicalFn] = nf;// File.WriteAllBytes(physicalFn, nf);
-
-            //    reg.D[0] = (uint)i;
-            //}
+            for (; i < size; i++) data[i] = mem.PeekB((uint)(dataPtr + i));
 
             string fn = fi[fileno].filename;
             if (fileMng.ExistsFile(fn))
             {
-                byte[] f=fileMng.VReadAllBytes(fn);
-                int nSize = (f != null ? f.Length : 0) + data.Count - fi[fileno].ptr;
-                byte[] nf = new byte[nSize];
-                Array.Copy(data.ToArray(), 0, nf, fi[fileno].ptr, data.Count);
-                fileMng.SetVFile(fn, nf);// File.WriteAllBytes(physicalFn, nf);
-                OnFileWrite?.Invoke(fn, dataPtr, (uint)i);
+                // 複数回書き込み・シーク後の書き込みでも既存内容を保持して上書きする
+                if (fi[fileno].memoryStream == null)
+                {
+                    fi[fileno].memoryStream = new MemoryStream();
+                }
+                fi[fileno].memoryStream.Seek(fi[fileno].ptr, SeekOrigin.Begin);
+                fi[fileno].memoryStream.Write(data, 0, data.Length);
+                fi[fileno].ptr += data.Length;
+                fileMng.SetVFile(fn, fi[fileno].memoryStream.ToArray());
+                OnFileWrite?.Invoke(fn, dataPtr, (uint)data.Length);
 
-                reg.D[0] = (uint)i;
+                reg.D[0] = (uint)data.Length;
             }
         }
 
@@ -981,12 +1012,37 @@ namespace MDPlayer.Driver.ZMS.nise68
             reg.D[0] = (uint)ret;
         }
 
+        /// <summary>
+        /// DOS _MALLOC2 ($FF88): モード指定付きメモリ確保。
+        /// </summary>
+        private void malloc2()
+        {
+            Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF88 malloc2");
+            UInt16 mode = mem.PeekW(reg.A[7] + 0);
+            UInt32 bytesize = mem.PeekL(reg.A[7] + 2);
+
+            int ptr = memMng.Malloc2(mode, bytesize + 16);
+
+            if (ptr < 0)
+            {
+                reg.D[0] = 0x8200_0000;//確保できない
+                return;
+            }
+
+            reg.D[0] = (uint)(ptr + 16);
+        }
+
         private void setblock()
         {
             Log.WriteLine(LogLevel.Trace2, "<NiseHuman>dos call $FF4A setblock");
             UInt32 newlen = mem.PeekL(reg.A[7] + 4);
             UInt32 newptr = mem.PeekL(reg.A[7] + 0);
             bool ret = memMng.Change(newptr, newlen);
+            // DOS _MALLOC / _MALLOC2 で確保されたブロックはヘッダ分 +16 されたアドレスが渡されるため再試行する
+            if (!ret && newptr >= 16)
+            {
+                ret = memMng.Change(newptr - 16, newlen + 16);
+            }
 
             if (!ret)
             {

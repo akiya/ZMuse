@@ -26,7 +26,7 @@ namespace MDPlayer.Driver.ZMS.nise68
                 //10
                 null ,null,null,null, null,null,null,null,  null,_FNTGET,null,null, null,null,null,null,
                 //20
-                null ,null,null,null, null,null,null,null,  null,null,_B_CLR_ST,null, null,null,null,null,
+                null ,null,null,_B_LOCATE, null,null,null,null,  null,null,_B_CLR_ST,null, null,null,null,null,
                 //30
                 _SET232C ,null,null,null, null,null,null,null,  null,null,null,null, null,null,null,null,
                 //40
@@ -97,6 +97,21 @@ namespace MDPlayer.Driver.ZMS.nise68
             uint ptr = reg.GetAl(1);
         }
         
+        /// <summary>
+        /// IOCS _B_LOCATE ($23): カーソル位置取得／設定スタブ（エラー表示前の位置確認向け）。
+        /// </summary>
+        private void _B_LOCATE()
+        {
+            Log.WriteLine(LogLevel.Trace, "IOCS _B_LOCATE");
+
+            reg.SR = mem.PeekW(reg.SSP);
+            reg.SSP += 2;
+            reg.PC = mem.PeekL(reg.SSP);
+            reg.SSP += 4;
+
+            reg.SetDl(0, 0);
+        }
+
         private void _B_CLR_ST()
         {
             Log.WriteLine(LogLevel.Trace, "IOCS _B_CLR_ST");
