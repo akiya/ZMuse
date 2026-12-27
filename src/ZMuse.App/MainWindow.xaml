@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit"
         Title="ZMuse - ZMUSIC v2 エディタ"
+        Icon="pack://application:,,,/Assets/ZMuse.ico"
         Width="1280" Height="820"
         MinWidth="860" MinHeight="560"
         Background="#1E1E1E"

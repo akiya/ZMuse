@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <!-- 実行ファイルに埋め込むアプリケーションアイコン -->
+    <ApplicationIcon>Assets\ZMuse.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +22,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Editor\ZmsSyntaxHighlighting.xshd" />
+    <!-- WPFウィンドウから pack URI で参照するアイコンリソース -->
+    <Resource Include="Assets\ZMuse.ico" />
   </ItemGroup>
 
 </Project>
