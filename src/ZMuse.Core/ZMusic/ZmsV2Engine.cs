@@ -1160,29 +1160,34 @@ public sealed partial class ZmsV2Engine : IDisposable
 
     /// <summary>
     /// YM2151 の KC レジスタ値を MIDI ノート番号（C4 = 60, A4 = 69）に変換する。
+    /// X68000 の YM2151 は 4MHz 駆動で標準クロック（3.579545MHz）より約 2 半音高く発音するため、
+    /// ZMUSIC v2（key_code_tbl）は KC を 2 半音低く書き込んで音程を補正している。
+    /// そのため標準基準（+12）に 4MHz 補正（+2）を加えた +14 をオフセットとする。
     /// </summary>
     private static int ConvertOpmKcToMidiNote(byte kc)
     {
         int oct = (kc >> 4) & 0x07;
         int noteCode = kc & 0x0F;
+        // 各 noteCode の括弧内は 3.58MHz 基準音名 → X68000 4MHz 時の実音（+2 半音）
         int semitone = noteCode switch
         {
-            0 => 1,  // C#
-            1 => 2,  // D
-            2 => 3,  // D#
-            4 => 4,  // E
-            5 => 5,  // F
-            6 => 6,  // F#
-            8 => 7,  // G
-            9 => 8,  // G#
-            10 => 9, // A
-            12 => 10,// A#
-            13 => 11,// B
-            14 => 12,// C（次のオクターブ）
+            0 => 1,  // C# → D#
+            1 => 2,  // D  → E
+            2 => 3,  // D# → F
+            4 => 4,  // E  → F#
+            5 => 5,  // F  → G
+            6 => 6,  // F# → G#
+            8 => 7,  // G  → A
+            9 => 8,  // G# → A#
+            10 => 9, // A  → B
+            12 => 10,// A# → C（次のオクターブ）
+            13 => 11,// B  → C#（次のオクターブ）
+            14 => 12,// C  → D（次のオクターブ）
             _ => -1
         };
         if (semitone < 0) return -1;
-        return Math.Clamp(oct * 12 + semitone + 12, 0, 127);
+        // 3.58MHz 基準 +12 ＋ X68000 4MHz 補正 +2 = +14（例: o4 c = KC $3C → 3*12+10+14 = 60）
+        return Math.Clamp(oct * 12 + semitone + 14, 0, 127);
     }
 
     /// <summary>

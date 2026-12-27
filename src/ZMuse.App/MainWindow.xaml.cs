@@ -136,15 +136,13 @@ public partial class MainWindow : Window
         ChkPcm8Poly.IsChecked = _settings.Pcm8PolyMode;
         ChkAutoScroll.IsChecked = _settings.AutoScrollFollow;
 
-        // プレイヤー終了イベント
+        // プレイヤー終了イベント（曲末到達時に自動でエディタモードへ戻す）
         _player.PlaybackEnded += (_, _) => Dispatcher.BeginInvoke(() =>
         {
-            Editor.IsReadOnly = false;
-            _activeTraceSlot = -1;
-            UpdateTraceHighlightVisual();
-            TxtStatus.Text = "停止";
-            _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
-            Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
+            // 終了通知が UI スレッドに届く前に再再生が始まっていた場合は無視する
+            if (_player.IsPlaying) return;
+            _player.Stop();
+            ExitPlaybackMode("演奏終了");
         });
 
         // 60Hz UI 更新タイマー
@@ -869,12 +867,20 @@ public partial class MainWindow : Window
     private void OnStopClick(object sender, RoutedEventArgs e)
     {
         _player.Stop();
+        ExitPlaybackMode("停止");
+    }
+
+    /// <summary>
+    /// 再生モードを解除し、エディタを編集可能な通常モードへ戻す。
+    /// </summary>
+    private void ExitPlaybackMode(string statusText)
+    {
         Editor.IsReadOnly = false;
         _activeTraceSlot = -1;
         UpdateTraceHighlightVisual();
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
-        TxtStatus.Text = "停止";
+        TxtStatus.Text = statusText;
     }
 
     private void OnSeekBack5Click(object sender, RoutedEventArgs e)

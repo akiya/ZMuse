@@ -19,14 +19,14 @@ public sealed class ZmsAudioPlayer : IDisposable
     private double _playbackSpeed = 1.0;
     private bool _isPlaying;
 
-    /// <summary>再生中かどうか。</summary>
+    /// <summary>再生中かどうか（出力バッファの再生完了または手動停止まで true）。</summary>
     public bool IsPlaying
     {
         get
         {
             lock (_stateSync)
             {
-                return _isPlaying && !_engine.Stopped;
+                return _isPlaying;
             }
         }
     }
@@ -164,7 +164,8 @@ public sealed class ZmsAudioPlayer : IDisposable
         bool shouldNotify = false;
         lock (_stateSync)
         {
-            if (_isPlaying)
+            // 古い WaveOutEvent インスタンスからの遅延通知は無視する
+            if (_isPlaying && ReferenceEquals(sender, _waveOut))
             {
                 _isPlaying = false;
                 shouldNotify = true;
@@ -198,6 +199,13 @@ public sealed class ZmsAudioPlayer : IDisposable
 
         public int Read(byte[] buffer, int offset, int count)
         {
+            // エンジンが演奏終了していたら 0 を返し、NAudio にストリーム終端を通知する
+            // （これにより直前バッファの再生完了後に WaveOutEvent.PlaybackStopped が発火する）
+            if (_engine.Stopped)
+            {
+                return 0;
+            }
+
             int totalShorts = count / 2;
             int frames = totalShorts / DefaultChannels;
             if (frames <= 0)
