@@ -46,6 +46,23 @@ if errorlevel 8 (
     exit /b 1
 )
 
+rem README.md を配布用ディレクトリにコピー
+copy /Y "README.md" "%DESTDIR%\" >nul
+if errorlevel 1 (
+    echo README.md のコピーに失敗しました
+    pause
+    exit /b 1
+)
+
+rem Licence ディレクトリを配布用ディレクトリにミラーコピー
+robocopy "Licence" "%DESTDIR%\Licence" /MIR
+rem robocopy は終了コード 0〜7 が正常、8 以上がエラー
+if errorlevel 8 (
+    echo Licence ディレクトリのコピーに失敗しました
+    pause
+    exit /b 1
+)
+
 rem Release\ZMuse ディレクトリを zip アーカイブに圧縮
 echo [4/4] %RELEASEDIR%\%TARGET%.zip を作成しています...
 pushd "%RELEASEDIR%"

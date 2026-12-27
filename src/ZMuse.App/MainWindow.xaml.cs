@@ -67,6 +67,7 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly ZmsAudioPlayer _player = new();
     private readonly PlaybackHighlightRenderer _highlightRenderer;
+    private readonly SearchHighlightRenderer _searchHighlightRenderer;
     private readonly DispatcherTimer _uiTimer;
 
     private KeyboardWindow? _keyboardWindow;
@@ -125,6 +126,12 @@ public partial class MainWindow : Window
         // 再生中ハイライト＆エラー行レンダラーを登録
         _highlightRenderer = new PlaybackHighlightRenderer(Editor.Document);
         Editor.TextArea.TextView.BackgroundRenderers.Add(_highlightRenderer);
+
+        // 検索一致ハイライトレンダラーと検索・置換バーを接続
+        _searchHighlightRenderer = new SearchHighlightRenderer(Editor.Document);
+        Editor.TextArea.TextView.BackgroundRenderers.Add(_searchHighlightRenderer);
+        FindReplaceBar.AttachEditor(Editor, _searchHighlightRenderer, msg => TxtStatus.Text = msg);
+
         Editor.TextArea.Caret.PositionChanged += OnCaretPositionChanged;
 
         // チャンネル Mute / Solo / レベルメーター パネルを構築
@@ -853,12 +860,14 @@ public partial class MainWindow : Window
                 startOff);
             // 再生中は文字入力・改行によるハイライトズレを防ぐため読み取り専用にする
             Editor.IsReadOnly = true;
+            FindReplaceBar.UpdateReadOnlyState(true);
             ApplyMuteSoloStates();
             TxtStatus.Text = statusText;
         }
         catch (Exception ex)
         {
             Editor.IsReadOnly = false;
+            FindReplaceBar.UpdateReadOnlyState(false);
             MessageBox.Show(this, $"再生の開始に失敗しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
             TxtStatus.Text = "再生失敗";
         }
@@ -876,6 +885,7 @@ public partial class MainWindow : Window
     private void ExitPlaybackMode(string statusText)
     {
         Editor.IsReadOnly = false;
+        FindReplaceBar.UpdateReadOnlyState(false);
         _activeTraceSlot = -1;
         UpdateTraceHighlightVisual();
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
@@ -1050,11 +1060,39 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.Escape && _player.IsPlaying)
+        if (e.Key == Key.F3 && (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
         {
-            OnStopClick(sender, e);
+            FindReplaceBar.FindPrevious();
             e.Handled = true;
             return;
+        }
+        if (e.Key == Key.F3)
+        {
+            FindReplaceBar.FindNext();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape)
+        {
+            // 検索・置換バーにフォーカスがあれば再生中でもバーを閉じることを優先する
+            if (FindReplaceBar.IsOpen && FindReplaceBar.IsKeyboardFocusWithin)
+            {
+                FindReplaceBar.CloseBar();
+                e.Handled = true;
+                return;
+            }
+            if (_player.IsPlaying)
+            {
+                OnStopClick(sender, e);
+                e.Handled = true;
+                return;
+            }
+            if (FindReplaceBar.IsOpen)
+            {
+                FindReplaceBar.CloseBar();
+                e.Handled = true;
+                return;
+            }
         }
         if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && _player.IsPlaying)
         {
@@ -1100,6 +1138,16 @@ public partial class MainWindow : Window
             else if (e.Key == Key.N)
             {
                 OnNewFile(sender, e);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F)
+            {
+                FindReplaceBar.OpenFind();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.H)
+            {
+                FindReplaceBar.OpenReplace();
                 e.Handled = true;
             }
             else if (e.Key == Key.M || e.Key == Key.F2)
@@ -1152,6 +1200,11 @@ public partial class MainWindow : Window
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
     }
 
+    private void OnFindClick(object sender, RoutedEventArgs e) => FindReplaceBar.OpenFind();
+    private void OnFindNextClick(object sender, RoutedEventArgs e) => FindReplaceBar.FindNext();
+    private void OnFindPreviousClick(object sender, RoutedEventArgs e) => FindReplaceBar.FindPrevious();
+    private void OnReplaceClick(object sender, RoutedEventArgs e) => FindReplaceBar.OpenReplace();
+
     private void OnEditorTextChanged(object? sender, EventArgs e)
     {
         if (_markAnchor != null)
@@ -1165,6 +1218,9 @@ public partial class MainWindow : Window
                 UpdateMarkUi();
             }
         }
+
+        // 編集中に検索バーが開いていればハイライトと一致件数を同期する
+        FindReplaceBar.RefreshHighlightsIfOpen();
 
         if (_suppressDirty) return;
         if (!_isDirty)
@@ -1223,6 +1279,7 @@ public partial class MainWindow : Window
         _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
         SetEditorText(GetInitialTemplate(), markClean: true);
+        FindReplaceBar.RefreshHighlightsIfOpen();
         TxtStatus.Text = "新規作成";
     }
 
@@ -1256,6 +1313,7 @@ public partial class MainWindow : Window
             _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
             _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
             SetEditorText(text, markClean: true);
+            FindReplaceBar.RefreshHighlightsIfOpen();
             TxtStatus.Text = $"読み込み完了: {Path.GetFileName(path)}";
             // 読み込み直後から右パネルのトラック番号表示・未使用グレーアウト・クリック移動を使えるようにする
             RunCompile(silentIfMissing: true);
