@@ -381,12 +381,15 @@ namespace MDPlayer.Driver.ZMS.nise68
             }
 
             return 0;
+            // 移植コード由来の到達不能ブロックのため CS0162 警告を抑制
+#pragma warning disable CS0162
 #if DEBUG
 
             throw new NotImplementedException();
 #else
             return 0;
 #endif
+#pragma warning restore CS0162
 
         }
 

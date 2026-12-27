@@ -1118,6 +1118,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnWindowContentRendered(object? sender, EventArgs e)
+    {
+        // 起動時の初回描画完了後にエディタ（AvalonEdit の TextArea）へ確実にキーボードフォーカスを移す
+        FocusEditor();
+    }
+
     private void FocusEditor()
     {
         // マウスクリック処理完了後に AvalonEdit の TextArea へ確実にキーボードフォーカスを移す
