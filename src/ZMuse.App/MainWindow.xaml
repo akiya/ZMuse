@@ -11,6 +11,7 @@
         Foreground="#EAEAEA"
         PreviewKeyDown="OnWindowPreviewKeyDown"
         ContentRendered="OnWindowContentRendered"
+        Activated="OnWindowActivated"
         Closing="OnWindowClosing">
 
   <DockPanel>

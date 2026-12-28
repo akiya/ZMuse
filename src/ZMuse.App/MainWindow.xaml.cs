@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     private readonly PlaybackHighlightRenderer _highlightRenderer;
     private readonly SearchHighlightRenderer _searchHighlightRenderer;
     private readonly DispatcherTimer _uiTimer;
+    private readonly ExternalFileWatcher _fileWatcher;
 
     private KeyboardWindow? _keyboardWindow;
 
@@ -76,6 +77,8 @@ public partial class MainWindow : Window
     private bool _isDirty;
     private bool _suppressDirty;
     private bool _initializing = true;
+    private bool _pendingExternalReloadCheck;
+    private bool _isReloadPromptOpen;
 
     private CompileResult? _lastCompile;
     private CancellationTokenSource? _zpdCts;
@@ -139,6 +142,7 @@ public partial class MainWindow : Window
         FindReplaceBar.AttachEditor(Editor, _searchHighlightRenderer, msg => TxtStatus.Text = msg);
 
         Editor.TextArea.Caret.PositionChanged += OnCaretPositionChanged;
+        Editor.Document.UndoStack.PropertyChanged += OnUndoStackPropertyChanged;
 
         // チャンネル Mute / Solo / レベルメーター パネルを構築
         BuildChannelPanel();
@@ -162,6 +166,10 @@ public partial class MainWindow : Window
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _uiTimer.Tick += OnUiTimerTick;
         _uiTimer.Start();
+
+        // 外部プロセスによるファイル変更監視を初期化
+        _fileWatcher = new ExternalFileWatcher(Dispatcher);
+        _fileWatcher.FileChanged += OnExternalFileChanged;
 
         _initializing = false;
 
@@ -908,7 +916,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// 再生モードを解除し、再生ハイライトとソース位置トラッカーをクリアする。
     /// </summary>
-    private void ExitPlaybackMode(string statusText)
+    private void ExitPlaybackMode(string statusText, bool checkExternalChanges = true)
     {
         _playbackTracker = null;
         _playbackEdited = false;
@@ -918,6 +926,13 @@ public partial class MainWindow : Window
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
         TxtStatus.Text = statusText;
+
+        // 監視イベントの取りこぼしに備え、エディタモード復帰時にも外部変更を確認する
+        if (checkExternalChanges)
+        {
+            _pendingExternalReloadCheck = false;
+            CheckAndHandleExternalFileChange();
+        }
     }
 
     private void OnSeekBack5Click(object sender, RoutedEventArgs e)
@@ -1267,22 +1282,36 @@ public partial class MainWindow : Window
         {
             _autoScrollPausedByEdit = true;
         }
+    }
 
-        if (!_isDirty)
+    private void OnUndoStackPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_suppressDirty) return;
+        if (e.PropertyName == nameof(UndoStack.IsOriginalFile) || string.IsNullOrEmpty(e.PropertyName))
         {
-            _isDirty = true;
-            UpdateTitle();
+            // AvalonEdit の Undo/Redo は TextChanged 発火後に IsOriginalFile を更新するため、ここで同期する
+            bool newDirty = !Editor.Document.UndoStack.IsOriginalFile;
+            if (_isDirty != newDirty)
+            {
+                _isDirty = newDirty;
+                UpdateTitle();
+            }
         }
     }
 
-    private void SetEditorText(string text, bool markClean)
+    private void SetEditorText(string text, bool markClean, bool clearUndoStack = true)
     {
         _suppressDirty = true;
         Editor.Document.Text = text;
         if (markClean)
         {
-            // 前ファイルの Undo/Redo 履歴へ戻らないようクリアする
-            Editor.Document.UndoStack.ClearAll();
+            if (clearUndoStack)
+            {
+                // 前ファイルの Undo/Redo 履歴へ戻らないようクリアする
+                Editor.Document.UndoStack.ClearAll();
+            }
+            // 現在の内容を未保存判定の基準点として記録する
+            Editor.Document.UndoStack.MarkAsOriginalFile();
             _isDirty = false;
         }
         _suppressDirty = false;
@@ -1315,7 +1344,10 @@ public partial class MainWindow : Window
     private void OnNewFile(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDiscardIfDirty()) return;
-        OnStopClick(sender, e);
+        _player.Stop();
+        ExitPlaybackMode("停止", checkExternalChanges: false);
+        _fileWatcher.Stop();
+        _pendingExternalReloadCheck = false;
         _currentFilePath = string.Empty;
         _lastCompile = null;
         _traceChannelSlot = null;
@@ -1346,7 +1378,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            OnStopClick(this, new RoutedEventArgs());
+            _player.Stop();
+            ExitPlaybackMode("停止", checkExternalChanges: false);
             byte[] bytes = File.ReadAllBytes(path);
             string text = Sjis.GetString(bytes);
             _currentFilePath = Path.GetFullPath(path);
@@ -1358,6 +1391,8 @@ public partial class MainWindow : Window
             _highlightRenderer.UpdateErrorLines(Array.Empty<int>());
             _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
             SetEditorText(text, markClean: true);
+            _pendingExternalReloadCheck = false;
+            _fileWatcher.Watch(_currentFilePath, bytes);
             FindReplaceBar.RefreshHighlightsIfOpen();
             TxtStatus.Text = $"読み込み完了: {Path.GetFileName(path)}";
             // 読み込み直後から右パネルのトラック番号表示・未使用グレーアウト・クリック移動を使えるようにする
@@ -1366,6 +1401,173 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, $"ファイルを開けませんでした:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnExternalFileChanged(object? sender, EventArgs e)
+    {
+        // 確認ダイアログ表示中は多重表示を防ぎ、閉じた後に再チェックする
+        if (_isReloadPromptOpen)
+        {
+            _pendingExternalReloadCheck = true;
+            return;
+        }
+        CheckAndHandleExternalFileChange();
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (_initializing) return;
+
+        // ウィンドウ復帰時の取りこぼし対策。確認ダイアログ表示中のみ閉じた後へ保留する
+        if (_isReloadPromptOpen)
+        {
+            _pendingExternalReloadCheck = true;
+            return;
+        }
+        CheckAndHandleExternalFileChange();
+    }
+
+    private void CheckAndHandleExternalFileChange()
+    {
+        if (string.IsNullOrEmpty(_currentFilePath) || _isReloadPromptOpen)
+        {
+            return;
+        }
+
+        _pendingExternalReloadCheck = false;
+        if (!_fileWatcher.TryCheckExternalChange(out byte[]? newBytes, out var snapshot) ||
+            newBytes == null || snapshot == null)
+        {
+            return;
+        }
+
+        bool isPlaying = _player.IsPlaying;
+        if (!isPlaying && !_isDirty)
+        {
+            // エディタモードかつ未編集状態なら確認なしで自動再読み込みする
+            ReloadCurrentFileFromDisk(newBytes, snapshot);
+            return;
+        }
+
+        // 演奏中または未保存の変更がある場合はユーザーに確認ダイアログを表示する
+        _isReloadPromptOpen = true;
+        try
+        {
+            string fileName = Path.GetFileName(_currentFilePath);
+            string message;
+            if (isPlaying && _isDirty)
+            {
+                message = $"ファイル \"{fileName}\" が他のプロセスによって変更されました。\n演奏を停止し、未保存の変更を破棄して再読み込みしますか？";
+            }
+            else if (isPlaying)
+            {
+                message = $"ファイル \"{fileName}\" が他のプロセスによって変更されました。\n演奏を停止して再読み込みしますか？";
+            }
+            else
+            {
+                message = $"ファイル \"{fileName}\" が他のプロセスによって変更されました。\n未保存の変更を破棄して再読み込みしますか？";
+            }
+
+            var result = MessageBox.Show(
+                this,
+                message,
+                "ファイルの再読み込み確認",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                // ダイアログ表示中にさらに更新されていた場合は最新の内容を採用する
+                byte[] reloadBytes = newBytes;
+                ExternalFileWatcher.FileSnapshot reloadSnapshot = snapshot;
+                if (_fileWatcher.TryCheckExternalChange(out byte[]? latestBytes, out var latestSnapshot) &&
+                    latestBytes != null && latestSnapshot != null)
+                {
+                    reloadBytes = latestBytes;
+                    reloadSnapshot = latestSnapshot;
+                }
+
+                // 再生中のまま再読み込みするとトレース位置やハイライトがずれるため、先に演奏を停止する
+                if (_player.IsPlaying)
+                {
+                    _player.Stop();
+                    ExitPlaybackMode("停止", checkExternalChanges: false);
+                }
+                ReloadCurrentFileFromDisk(reloadBytes, reloadSnapshot);
+            }
+            else
+            {
+                // 現在の演奏・編集内容を維持し、停止後も含めて同じ変更に対する再通知を抑止する
+                _fileWatcher.AcceptSnapshot(snapshot);
+            }
+        }
+        finally
+        {
+            _isReloadPromptOpen = false;
+        }
+
+        // ダイアログ表示中に別の外部変更が通知されていた場合は続けてチェックする
+        if (_pendingExternalReloadCheck)
+        {
+            Dispatcher.BeginInvoke(CheckAndHandleExternalFileChange);
+        }
+    }
+
+    private void ReloadCurrentFileFromDisk(byte[] bytes, ExternalFileWatcher.FileSnapshot snapshot)
+    {
+        // 再読み込み後に可能な限り同じ閲覧位置を維持するため、カーソル・スクロール・マーク行を退避する
+        int savedLine = Editor.TextArea.Caret.Line;
+        int savedCol = Editor.TextArea.Caret.Column;
+        double savedVerticalOffset = Editor.VerticalOffset;
+        double savedHorizontalOffset = Editor.HorizontalOffset;
+        int? savedMarkLine = _markAnchor != null && !_markAnchor.IsDeleted ? _markAnchor.Line : null;
+
+        // テキスト置換時にマーク削除イベントが誤発火しないよう事前に解除する
+        DetachMarkAnchor();
+
+        string text = Sjis.GetString(bytes);
+        // 再読み込み自体を 1 回の Undo 操作として残し、現在位置をクリーン基準点にする
+        SetEditorText(text, markClean: true, clearUndoStack: false);
+        _fileWatcher.AcceptSnapshot(snapshot);
+
+        // カーソル位置を行数・列数の範囲内へクランプして復元する
+        int lineCount = Math.Max(1, Editor.Document.LineCount);
+        int targetLine = Math.Clamp(savedLine, 1, lineCount);
+        var docLine = Editor.Document.GetLineByNumber(targetLine);
+        int targetCol = Math.Clamp(savedCol, 1, docLine.Length + 1);
+        Editor.TextArea.Caret.Line = targetLine;
+        Editor.TextArea.Caret.Column = targetCol;
+
+        // スクロール位置を復元する
+        Editor.ScrollToVerticalOffset(savedVerticalOffset);
+        Editor.ScrollToHorizontalOffset(savedHorizontalOffset);
+
+        // マーク行が有効範囲内なら再設定し、範囲外なら解除する
+        if (savedMarkLine.HasValue && savedMarkLine.Value >= 1 && savedMarkLine.Value <= lineCount)
+        {
+            var markLine = Editor.Document.GetLineByNumber(savedMarkLine.Value);
+            _markAnchor = Editor.Document.CreateAnchor(markLine.Offset);
+            _markAnchor.SurviveDeletion = false;
+            _markAnchor.Deleted += OnMarkAnchorDeleted;
+            UpdateMarkUi();
+        }
+        else
+        {
+            ClearMark();
+        }
+
+        FindReplaceBar.RefreshHighlightsIfOpen();
+        var cr = RunCompile(silentIfMissing: true);
+
+        string fileName = Path.GetFileName(_currentFilePath);
+        if (cr != null && !cr.Success)
+        {
+            TxtStatus.Text = $"外部変更を再読み込みしました: {fileName} (エラー {cr.Errors.Count} 件)";
+        }
+        else
+        {
+            TxtStatus.Text = $"外部変更を検出したため再読み込みしました: {fileName}";
         }
     }
 
@@ -1405,22 +1607,36 @@ public partial class MainWindow : Window
 
     private bool WriteFile(string path)
     {
+        string normalized = Editor.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
+        byte[] writtenBytes = Sjis.GetBytes(normalized);
+        string fullPath = path;
+        bool saved = false;
+
+        // 自身による保存で外部変更通知が誤発火しないよう監視を一時抑止する
+        _fileWatcher.BeginInternalWrite();
         try
         {
-            string normalized = Editor.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
-            File.WriteAllBytes(path, Sjis.GetBytes(normalized));
-            _currentFilePath = Path.GetFullPath(path);
+            File.WriteAllBytes(path, writtenBytes);
+            fullPath = Path.GetFullPath(path);
+            _currentFilePath = fullPath;
             _settings.LastOpenedFile = _currentFilePath;
             _settings.Save();
+            Editor.Document.UndoStack.MarkAsOriginalFile();
             _isDirty = false;
+            _pendingExternalReloadCheck = false;
             UpdateTitle();
             TxtStatus.Text = $"保存完了: {Path.GetFileName(path)}";
+            saved = true;
             return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"保存に失敗しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
+        }
+        finally
+        {
+            _fileWatcher.EndInternalWrite(fullPath, saved ? writtenBytes : null);
         }
     }
 
@@ -1604,6 +1820,7 @@ public partial class MainWindow : Window
         }
         _zpdCts?.Cancel();
         _uiTimer.Stop();
+        _fileWatcher.Dispose();
         _keyboardWindow?.Close();
         _player.Dispose();
     }
