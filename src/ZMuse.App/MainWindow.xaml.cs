@@ -95,6 +95,11 @@ public partial class MainWindow : Window
     // 再生開始マーク行のアンカー（編集・改行に追従し、行削除時は自動解除）
     private TextAnchor? _markAnchor;
 
+    // 演奏開始時のソース位置スナップショット（演奏中の編集時にハイライト・トレース位置を自動追従）
+    private PlaybackSourceTracker? _playbackTracker;
+    private bool _playbackEdited;
+    private bool _autoScrollPausedByEdit;
+
     private sealed class ChannelRowUi
     {
         public required Grid RowRoot { get; init; }
@@ -382,6 +387,8 @@ public partial class MainWindow : Window
             {
                 _traceChannelSlot = slot;
                 _activeTraceSlot = slot;
+                // チャンネルを明示クリックした場合は編集による追従一時停止を解除する
+                _autoScrollPausedByEdit = false;
                 UpdateTraceHighlightVisual();
                 if (targetLine >= 1)
                 {
@@ -630,6 +637,14 @@ public partial class MainWindow : Window
                 int lineNo = st.Location.Value.Line;
                 int colNo = st.Range.HasValue ? st.Range.Value.CharStartInLine + 1 : 1;
 
+                // 演奏開始後に編集されていれば現在の行・列番号へ変換して追従させる
+                if (_playbackTracker != null &&
+                    _playbackTracker.TryMapLocation(lineNo, colNo, Editor.Document, out int mappedLine, out int mappedCol))
+                {
+                    lineNo = mappedLine;
+                    colNo = mappedCol;
+                }
+
                 if (slot >= 0 && slot < 16)
                 {
                     var row = GetRowBySlot(slot);
@@ -657,7 +672,12 @@ public partial class MainWindow : Window
 
             if (st.Range.HasValue && st.Status == 0)
             {
-                entries.Add(new TrackHighlightEntry(st.TrackIndex, st.Range.Value, isPcm));
+                // 演奏開始時のハイライト範囲を現在のドキュメントオフセットへ変換する（削除された箇所はスキップ）
+                if (_playbackTracker != null &&
+                    _playbackTracker.TryMapRange(st.Range.Value, Editor.Document, out int startOff, out int len))
+                {
+                    entries.Add(new TrackHighlightEntry(st.TrackIndex, startOff, len, isPcm));
+                }
             }
         }
 
@@ -678,7 +698,7 @@ public partial class MainWindow : Window
         _highlightRenderer.UpdateHighlights(entries);
         Editor.TextArea.TextView.InvalidateLayer(AvalonEditLayer());
 
-        if (_settings.AutoScrollFollow && followLine >= 1 && followLine <= Editor.Document.LineCount)
+        if (_settings.AutoScrollFollow && !_autoScrollPausedByEdit && followLine >= 1 && followLine <= Editor.Document.LineCount)
         {
             var tv = Editor.TextArea.TextView;
             if (tv.VisualLinesValid && tv.VisualLines.Count > 0)
@@ -794,6 +814,9 @@ public partial class MainWindow : Window
         var cr = RunCompile();
         if (cr == null || !cr.Success || cr.ZmdInfo == null || cr.SourceMap == null) return;
 
+        // コンパイル直後のドキュメント状態を記録し、演奏中の編集でもハイライト位置を追従させる
+        var tracker = new PlaybackSourceTracker(Editor.Document);
+
         string baseDir = !string.IsNullOrEmpty(_currentFilePath)
             ? Path.GetDirectoryName(_currentFilePath) ?? Environment.CurrentDirectory
             : Environment.CurrentDirectory;
@@ -860,16 +883,17 @@ public partial class MainWindow : Window
                 startTrk,
                 startOff,
                 _settings.ZmusicEnvPaths);
-            // 再生中は文字入力・改行によるハイライトズレを防ぐため読み取り専用にする
-            Editor.IsReadOnly = true;
-            FindReplaceBar.UpdateReadOnlyState(true);
+            _playbackTracker = tracker;
+            _playbackEdited = false;
+            _autoScrollPausedByEdit = false;
             ApplyMuteSoloStates();
             TxtStatus.Text = statusText;
         }
         catch (Exception ex)
         {
-            Editor.IsReadOnly = false;
-            FindReplaceBar.UpdateReadOnlyState(false);
+            _playbackTracker = null;
+            _playbackEdited = false;
+            _autoScrollPausedByEdit = false;
             MessageBox.Show(this, $"再生の開始に失敗しました:\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
             TxtStatus.Text = "再生失敗";
         }
@@ -882,12 +906,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 再生モードを解除し、エディタを編集可能な通常モードへ戻す。
+    /// 再生モードを解除し、再生ハイライトとソース位置トラッカーをクリアする。
     /// </summary>
     private void ExitPlaybackMode(string statusText)
     {
-        Editor.IsReadOnly = false;
-        FindReplaceBar.UpdateReadOnlyState(false);
+        _playbackTracker = null;
+        _playbackEdited = false;
+        _autoScrollPausedByEdit = false;
         _activeTraceSlot = -1;
         UpdateTraceHighlightVisual();
         _highlightRenderer.UpdateHighlights(Array.Empty<TrackHighlightEntry>());
@@ -1039,6 +1064,11 @@ public partial class MainWindow : Window
     {
         if (_initializing) return;
         _settings.AutoScrollFollow = ChkAutoScroll.IsChecked == true;
+        // ユーザーが追従スクロールを ON に戻した場合は編集による一時停止を解除する
+        if (_settings.AutoScrollFollow)
+        {
+            _autoScrollPausedByEdit = false;
+        }
         _settings.Save();
     }
 
@@ -1225,6 +1255,19 @@ public partial class MainWindow : Window
         FindReplaceBar.RefreshHighlightsIfOpen();
 
         if (_suppressDirty) return;
+
+        // 演奏中にソースが編集されたら、カーソル奪取を防ぐため追従スクロールを一時停止して通知する
+        if (_player.IsPlaying && !_playbackEdited)
+        {
+            _playbackEdited = true;
+            _autoScrollPausedByEdit = true;
+            TxtStatus.Text = "再生中 (編集あり・再再生で反映)";
+        }
+        else if (_player.IsPlaying)
+        {
+            _autoScrollPausedByEdit = true;
+        }
+
         if (!_isDirty)
         {
             _isDirty = true;

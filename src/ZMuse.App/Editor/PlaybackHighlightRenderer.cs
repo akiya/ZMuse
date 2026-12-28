@@ -7,11 +7,12 @@ using ZMuse.Core.ZMusic;
 namespace ZMuse.App.Editor;
 
 /// <summary>
-/// 再生中のトラックごとのハイライト表示項目。
+/// 再生中のトラックごとのハイライト表示項目（現在ドキュメント上のオフセットと文字長）。
 /// </summary>
 public readonly record struct TrackHighlightEntry(
     int TrackIndex,
-    HighlightRange Range,
+    int StartOffset,
+    int Length,
     bool IsPcm);
 
 /// <summary>
@@ -190,40 +191,48 @@ public sealed class PlaybackHighlightRenderer : IBackgroundRenderer
             }
         }
 
-        // 再生中の音符・コマンドハイライトを描画
-        foreach (var entry in _highlights)
+        // 再生中の音符・コマンドハイライトを描画（オフセット直接指定）
+        if (_highlights.Count > 0 && textView.VisualLines.Count > 0)
         {
-            int lineNo = entry.Range.Line;
-            if (lineNo < firstVisibleLine || lineNo > lastVisibleLine) continue;
-            if (lineNo < 1 || lineNo > _document.LineCount) continue;
+            int firstVisibleOffset = textView.VisualLines[0].FirstDocumentLine.Offset;
+            int lastVisibleOffset = textView.VisualLines[^1].LastDocumentLine.EndOffset;
+            int docLength = _document.TextLength;
 
-            var docLine = _document.GetLineByNumber(lineNo);
-            int maxLen = docLine.Length;
-            if (maxLen <= 0) continue;
-
-            int startInLine = Math.Clamp(entry.Range.CharStartInLine, 0, maxLen - 1);
-            int length = Math.Clamp(entry.Range.CharLength, 1, maxLen - startInLine);
-
-            var segment = new TextSegment
+            foreach (var entry in _highlights)
             {
-                StartOffset = docLine.Offset + startInLine,
-                Length = length
-            };
+                if (entry.Length <= 0 || entry.StartOffset < 0 || entry.StartOffset >= docLength)
+                {
+                    continue;
+                }
 
-            int colorIdx = entry.IsPcm ? 8 + (entry.TrackIndex % 8) : (entry.TrackIndex % 8);
-            var brush = TrackBrushes[colorIdx];
-            var pen = TrackPens[colorIdx];
+                int endOffset = entry.StartOffset + entry.Length;
+                if (endOffset <= firstVisibleOffset || entry.StartOffset > lastVisibleOffset)
+                {
+                    continue;
+                }
 
-            var geoBuilder = new BackgroundGeometryBuilder
-            {
-                CornerRadius = 2.5,
-                AlignToWholePixels = true
-            };
-            geoBuilder.AddSegment(textView, segment);
-            var geo = geoBuilder.CreateGeometry();
-            if (geo != null)
-            {
-                drawingContext.DrawGeometry(brush, pen, geo);
+                int clampedLength = Math.Min(entry.Length, docLength - entry.StartOffset);
+                var segment = new TextSegment
+                {
+                    StartOffset = entry.StartOffset,
+                    Length = clampedLength
+                };
+
+                int colorIdx = entry.IsPcm ? 8 + (entry.TrackIndex % 8) : (entry.TrackIndex % 8);
+                var brush = TrackBrushes[colorIdx];
+                var pen = TrackPens[colorIdx];
+
+                var geoBuilder = new BackgroundGeometryBuilder
+                {
+                    CornerRadius = 2.5,
+                    AlignToWholePixels = true
+                };
+                geoBuilder.AddSegment(textView, segment);
+                var geo = geoBuilder.CreateGeometry();
+                if (geo != null)
+                {
+                    drawingContext.DrawGeometry(brush, pen, geo);
+                }
             }
         }
     }
