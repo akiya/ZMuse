@@ -225,8 +225,107 @@
                     Foreground="#EAEAEA"
                     BorderThickness="0"
                     MouseDoubleClick="OnErrorDoubleClick">
+            <!-- ダークテーマ用の行スタイル（Aero2標準の明るい選択背景を上書きする） -->
+            <ListView.ItemContainerStyle>
+              <Style TargetType="ListViewItem">
+                <Setter Property="Foreground" Value="{StaticResource FgText}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Padding" Value="4,2" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                      <Border x:Name="Bd"
+                              Background="{TemplateBinding Background}"
+                              BorderBrush="Transparent"
+                              BorderThickness="1"
+                              Padding="{TemplateBinding Padding}"
+                              SnapsToDevicePixels="True">
+                        <GridViewRowPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="#2E2E32" />
+                          <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <!-- 選択中・フォーカスあり -->
+                        <Trigger Property="IsSelected" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBlue}" />
+                          <Setter TargetName="Bd" Property="BorderBrush" Value="#1F8AD2" />
+                          <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <!-- 選択中・フォーカスなし（IsSelected単体トリガーより後に記述して優先させる） -->
+                        <MultiTrigger>
+                          <MultiTrigger.Conditions>
+                            <Condition Property="IsSelected" Value="True" />
+                            <Condition Property="Selector.IsSelectionActive" Value="False" />
+                          </MultiTrigger.Conditions>
+                          <Setter TargetName="Bd" Property="Background" Value="#37373D" />
+                          <Setter TargetName="Bd" Property="BorderBrush" Value="#505058" />
+                          <Setter Property="Foreground" Value="#FFFFFF" />
+                        </MultiTrigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListView.ItemContainerStyle>
             <ListView.View>
               <GridView>
+                <!-- ダークテーマ用の列ヘッダースタイル（列幅リサイズ用のグリッパーを保持） -->
+                <GridView.ColumnHeaderContainerStyle>
+                  <Style TargetType="GridViewColumnHeader">
+                    <Setter Property="Background" Value="#2D2D30" />
+                    <Setter Property="Foreground" Value="{StaticResource FgText}" />
+                    <Setter Property="BorderBrush" Value="#3E3E42" />
+                    <Setter Property="BorderThickness" Value="0,0,1,1" />
+                    <Setter Property="Padding" Value="6,3" />
+                    <Setter Property="HorizontalContentAlignment" Value="Left" />
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="GridViewColumnHeader">
+                          <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="HeaderBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    Padding="{TemplateBinding Padding}">
+                              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                VerticalAlignment="Center"
+                                                RecognizesAccessKey="True" />
+                            </Border>
+                            <!-- 列幅リサイズ用グリッパー -->
+                            <Thumb x:Name="PART_HeaderGripper"
+                                   HorizontalAlignment="Right"
+                                   Width="6"
+                                   Margin="0,0,-3,0"
+                                   Cursor="SizeWE">
+                              <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                  <Border Background="Transparent" />
+                                </ControlTemplate>
+                              </Thumb.Template>
+                            </Thumb>
+                          </Grid>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="Role" Value="Padding">
+                              <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                              <Setter TargetName="HeaderBorder" Property="BorderThickness" Value="0,0,0,1" />
+                            </Trigger>
+                            <MultiTrigger>
+                              <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="Role" Value="Normal" />
+                              </MultiTrigger.Conditions>
+                              <Setter TargetName="HeaderBorder" Property="Background" Value="#3E3E42" />
+                            </MultiTrigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </GridView.ColumnHeaderContainerStyle>
                 <GridViewColumn Header="ファイル" Width="180" DisplayMemberBinding="{Binding FileName}" />
                 <GridViewColumn Header="行" Width="60" DisplayMemberBinding="{Binding Line}" />
                 <GridViewColumn Header="メッセージ" Width="760" DisplayMemberBinding="{Binding Message}" />
