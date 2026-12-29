@@ -177,10 +177,16 @@ public partial class KeyboardWindow : Window
             if (states != null && i < states.Count)
             {
                 var st = states[i];
-                if (st.KeyOnSerial != row.LastKeyOnSerial)
+                if (st.KeyOnSerial > row.LastKeyOnSerial)
                 {
                     row.LastKeyOnSerial = st.KeyOnSerial;
                     row.Level = Math.Max(row.Level, Math.Clamp(st.Velocity, 0.35f, 1.0f));
+                }
+                else if (st.KeyOnSerial < row.LastKeyOnSerial)
+                {
+                    // 新規再生などでシリアルが巻き戻った場合は誤点灯させずリセットする
+                    row.LastKeyOnSerial = st.KeyOnSerial;
+                    row.Level = 0;
                 }
                 else
                 {
@@ -196,6 +202,7 @@ public partial class KeyboardWindow : Window
             }
             else
             {
+                row.LastKeyOnSerial = 0;
                 row.Level *= 0.80f;
                 if (row.Level < 0.02f) row.Level = 0;
                 row.MeterFill.Width = 34.0 * row.Level;

@@ -1092,18 +1092,23 @@ public sealed partial class ZmsV2Engine : IDisposable
             if (isKeyOn)
             {
                 _fmKeyOnCount++;
-                if (!_fmMuted[ch])
+                if (_fmMuted[ch])
+                {
+                    _fmKeyOn[ch] = false;
+                    dat = ch;
+                }
+                else if (_suppressSoundOutput)
+                {
+                    // 高速スキップ／シーク中は発音モニター状態を更新しない（直後の休符で跳ねるのを防ぐ）
+                    _fmKeyOn[ch] = false;
+                }
+                else
                 {
                     _fmKeyOn[ch] = true;
                     _fmKeyOnSerial[ch]++;
                     // TL4 (オペレータ4のトータルレベル: $78+ch) から簡易的なベロシティを推定
                     int tl = _opmShadowRegs[0x78 + ch] & 0x7F;
                     _fmVelocity[ch] = Math.Clamp(1.0f - (tl / 127.0f) * 0.65f, 0.3f, 1.0f);
-                }
-                else
-                {
-                    _fmKeyOn[ch] = false;
-                    dat = ch;
                 }
             }
             else
@@ -1134,13 +1139,46 @@ public sealed partial class ZmsV2Engine : IDisposable
         switch (n & 0xFFF0)
         {
             case 0x0000:
-                _pcm8KeyOnCount++;
+            {
+                int mode = (int)_nise68.reg.GetDl(1);
+                int len = (int)_nise68.reg.GetDl(2);
+                uint adrs = _nise68.reg.GetAl(1);
+
+                // len == 0 は PCM8 キーオフ（ZMSC2.HAS の PCM8KOFF / 休符時も毎回呼ばれるため発音扱いしない）
+                if (len == 0)
+                {
+                    _pcmKeyOn[ch] = false;
+                    if (!_suppressSoundOutput)
+                    {
+                        _x68Sound.X68Sound_Pcm8_Out(n & 0xFF, null, adrs, mode, 0);
+                    }
+                    break;
+                }
+
+                // len < 0 は再生残量問い合わせ（発音状態は変更しない）
+                if (len < 0)
+                {
+                    int rest = _x68Sound.X68Sound_Pcm8_Out(n & 0xFF, null, adrs, mode, len);
+                    _nise68.reg.SetDl(0, (uint)rest);
+                    break;
+                }
+
+                // 実際の発音要求 (len > 0)
                 if (_suppressSoundOutput || _pcm8Muted[ch])
                 {
                     _pcmKeyOn[ch] = false;
                     return 0;
                 }
-                int mode = (int)_nise68.reg.GetDl(1);
+
+                // パン OFF (mode 下位 2bit == 0) は無音のためキーオンモニターを更新しない
+                if ((mode & 0x03) == 0)
+                {
+                    _pcmKeyOn[ch] = false;
+                    _x68Sound.X68Sound_Pcm8_Out(n & 0xFF, null, adrs, mode, len);
+                    break;
+                }
+
+                _pcm8KeyOnCount++;
                 int vol = (mode >> 16) & 0x0F;
                 if (vol == 0x0F && (mode & 0x00FF0000) == 0x00FF0000) vol = 15;
                 _pcmKeyOn[ch] = true;
@@ -1165,10 +1203,11 @@ public sealed partial class ZmsV2Engine : IDisposable
                 _x68Sound.X68Sound_Pcm8_Out(
                     n & 0xFF,
                     null,
-                    _nise68.reg.GetAl(1),
+                    adrs,
                     mode,
-                    (int)_nise68.reg.GetDl(2));
+                    len);
                 break;
+            }
 
             case 0x0100:
                 switch (n & 0xFFFF)

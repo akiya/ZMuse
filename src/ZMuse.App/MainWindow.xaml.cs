@@ -584,10 +584,16 @@ public partial class MainWindow : Window
             if (monitorStates != null)
             {
                 var ms = monitorStates[s];
-                if (ms.KeyOnSerial != row.LastKeyOnSerial)
+                if (ms.KeyOnSerial > row.LastKeyOnSerial)
                 {
                     row.LastKeyOnSerial = ms.KeyOnSerial;
                     row.Level = Math.Max(row.Level, Math.Clamp(ms.Velocity, 0.35f, 1.0f));
+                }
+                else if (ms.KeyOnSerial < row.LastKeyOnSerial)
+                {
+                    // 新規再生などでシリアルが巻き戻った場合は誤点灯させずリセットする
+                    row.LastKeyOnSerial = ms.KeyOnSerial;
+                    row.Level = 0;
                 }
                 else
                 {
