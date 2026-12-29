@@ -1,0 +1,14 @@
+<Project>
+  <!-- アプリケーション全体のバージョン・製品メタデータを一元管理する設定ファイル -->
+  <!-- ここを書き換えると、exe のプロパティ情報・タイトルバー・About ダイアログがすべて自動更新されます -->
+  <PropertyGroup>
+    <!-- アプリケーションのバージョン番号（SemVer形式） -->
+    <Version>1.0.0</Version>
+    <!-- ProductVersion / InformationalVersion に Git コミットハッシュ (+...) を付与しない -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- 製品名（exe プロパティおよび UI 表示用） -->
+    <Product>ZMuse</Product>
+    <!-- 著作権表記（exe プロパティおよび About ダイアログ表示用） -->
+    <Copyright>© 2026 micosoft / akiya</Copyright>
+  </PropertyGroup>
+</Project>

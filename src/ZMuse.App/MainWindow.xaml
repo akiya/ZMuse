@@ -55,6 +55,8 @@
       </MenuItem>
       <MenuItem Header="設定(_T)">
         <MenuItem Header="環境設定..." Click="OnOpenSettings" />
+        <Separator />
+        <MenuItem Header="About(_A)..." Click="OnOpenAbout" />
       </MenuItem>
     </Menu>
 

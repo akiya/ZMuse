@@ -7,6 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <!-- 実行ファイル名を ZMuse.exe に変更する -->
+    <AssemblyName>ZMuse</AssemblyName>
+    <!-- AssemblyName 変更後も EmbeddedResource 名や名前空間を ZMuse.App に維持する -->
+    <RootNamespace>ZMuse.App</RootNamespace>
+    <!-- exe プロパティ「詳細」の「ファイルの説明」に表示されるタイトル -->
+    <AssemblyTitle>ZMuse</AssemblyTitle>
     <!-- 実行ファイルに埋め込むアプリケーションアイコン -->
     <ApplicationIcon>Assets\ZMuse.ico</ApplicationIcon>
   </PropertyGroup>
@@ -25,6 +31,8 @@
     <EmbeddedResource Include="Editor\ZmsSyntaxHighlighting.xshd" />
     <!-- WPFウィンドウから pack URI で参照するアイコンリソース -->
     <Resource Include="Assets\ZMuse.ico" />
+    <!-- About ダイアログ表示用画像（Resource\app_icon_z_scratch2_256.png をコピーして組み込み） -->
+    <Resource Include="Assets\AboutIcon.png" />
   </ItemGroup>
 
 </Project>

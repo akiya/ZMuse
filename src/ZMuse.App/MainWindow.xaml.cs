@@ -1330,7 +1330,7 @@ public partial class MainWindow : Window
     {
         string name = string.IsNullOrEmpty(_currentFilePath) ? "無題.zms" : Path.GetFileName(_currentFilePath);
         string dirty = _isDirty ? " *" : string.Empty;
-        Title = $"{name}{dirty} - ZMuse (ZMUSIC v2)";
+        Title = $"{name}{dirty} - {AppInfo.ProductName} v{AppInfo.Version} (ZMUSIC v2)";
     }
 
     private bool ConfirmDiscardIfDirty()
@@ -1810,6 +1810,12 @@ public partial class MainWindow : Window
             ChkPcm8Poly.IsChecked = _settings.Pcm8PolyMode;
             _initializing = false;
         }
+    }
+
+    private void OnOpenAbout(object sender, RoutedEventArgs e)
+    {
+        var dlg = new AboutDialog { Owner = this };
+        dlg.ShowDialog();
     }
 
     private void OnExit(object sender, RoutedEventArgs e)
