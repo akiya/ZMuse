@@ -1,12 +1,15 @@
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
+using ZMuse.App.Audio;
 using ZMuse.App.Settings;
 
 namespace ZMuse.App;
 
 public partial class SettingsDialog : Window
 {
+    private const string NoMidiDevice = "（出力しない）";
+
     private readonly AppSettings _settings;
     private readonly bool _initialized;
 
@@ -19,6 +22,18 @@ public partial class SettingsDialog : Window
         TxtZpcnvRPath.Text = settings.ZpcnvRExePath;
         TxtZmusicEnvPaths.Text = settings.ZmusicEnvPaths;
         ChkPcm8Poly.IsChecked = settings.Pcm8PolyMode;
+
+        var midiNames = new List<string> { NoMidiDevice };
+        midiNames.AddRange(MidiOutDevice.GetDeviceNames().Where(n => !string.IsNullOrEmpty(n)));
+        // 保存済みのデバイスが未接続でも設定が失われないように一覧へ残す
+        if (!string.IsNullOrEmpty(settings.MidiOutDeviceName) && !midiNames.Contains(settings.MidiOutDeviceName))
+        {
+            midiNames.Add(settings.MidiOutDeviceName);
+        }
+        CmbMidiOut.ItemsSource = midiNames;
+        CmbMidiOut.SelectedItem = string.IsNullOrEmpty(settings.MidiOutDeviceName) ? NoMidiDevice : settings.MidiOutDeviceName;
+
+        TxtMidiAudioDelay.Text = settings.MidiAudioDelayMs.ToString();
 
         // インストール済みフォントを名前順で列挙
         var fontNames = Fonts.SystemFontFamilies
@@ -104,6 +119,13 @@ public partial class SettingsDialog : Window
         _settings.ZpcnvRExePath = TxtZpcnvRPath.Text.Trim();
         _settings.ZmusicEnvPaths = TxtZmusicEnvPaths.Text.Trim();
         _settings.Pcm8PolyMode = ChkPcm8Poly.IsChecked == true;
+        _settings.MidiOutDeviceName = (CmbMidiOut.SelectedItem is string midiName && midiName != NoMidiDevice)
+            ? midiName
+            : string.Empty;
+        if (int.TryParse(TxtMidiAudioDelay.Text, out int delayMs))
+        {
+            _settings.MidiAudioDelayMs = Math.Clamp(delayMs, 0, 500);
+        }
         if (CmbFontFamily.SelectedItem is string familyName && !string.IsNullOrWhiteSpace(familyName))
         {
             _settings.FontFamily = familyName;

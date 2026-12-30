@@ -129,7 +129,8 @@ public sealed partial class ZmsV2Engine : IDisposable
         OpmTimerState TimerState,
         byte[] OpmShadowRegs,
         bool[] OpmRegWritten,
-        Dictionary<int, uint> PrevTrackPointers);
+        Dictionary<int, uint> PrevTrackPointers,
+        MidiSnapshot Midi);
 
     private readonly List<EngineSnapshot> _snapshots = new();
     private long _nextSnapshotFrame;
@@ -381,6 +382,7 @@ public sealed partial class ZmsV2Engine : IDisposable
             _fmKeyOnCount = 0;
             _pcm8KeyOnCount = 0;
             _suppressSoundOutput = false;
+            ResetMidi();
             _prevTrackPointers.Clear();
             Array.Clear(_playWorkCache);
             Array.Clear(_opmShadowRegs);
@@ -412,7 +414,7 @@ public sealed partial class ZmsV2Engine : IDisposable
             _nise68 = new nise68();
             _nise68.SetMPCM(Pcm8CallBack);
             _nise68.SetOPM(OpmCallBack);
-            _nise68.SetMIDI((_, _) => 0, sampleRate);
+            _nise68.SetMIDI(MidiCallBack, sampleRate);
             _nise68.SetSCC_A((_, _) => 0, sampleRate);
             _nise68.Init(new List<string> { safeBaseDir }, true, _fileMng);
             // 環境変数 zmusic を設定（ZMUSIC.X の ZPD 探索用）
@@ -480,6 +482,8 @@ public sealed partial class ZmsV2Engine : IDisposable
                     StepOneTick();
                 }
 
+                _outputFrames++;
+
                 _x68Sound.X68Sound_GetPcm(oneFrame, 0, 2);
                 interleavedStereo[i * 2 + 0] = oneFrame[0];
                 interleavedStereo[i * 2 + 1] = oneFrame[1];
@@ -518,6 +522,7 @@ public sealed partial class ZmsV2Engine : IDisposable
             if (targetSeconds < 0) targetSeconds = 0;
             long targetFrame = (long)(targetSeconds * _sampleRate);
             var sw = Stopwatch.StartNew();
+            SilenceMidiForSeek();
 
             bool usedSnapshot = false;
             double snapshotSec = 0.0;
@@ -563,6 +568,7 @@ public sealed partial class ZmsV2Engine : IDisposable
                 if (!prevSuppress)
                 {
                     SyncX68SoundFromShadowRegs();
+                    SyncMidiFromState();
                 }
                 sw.Stop();
             }
@@ -608,6 +614,7 @@ public sealed partial class ZmsV2Engine : IDisposable
 
             bool prevSuppress = _suppressSoundOutput;
             _suppressSoundOutput = true;
+            SilenceMidiForSeek();
             var sw = Stopwatch.StartNew();
 
             try
@@ -666,6 +673,7 @@ public sealed partial class ZmsV2Engine : IDisposable
                 if (!prevSuppress)
                 {
                     SyncX68SoundFromShadowRegs();
+                    SyncMidiFromState();
                 }
             }
 
@@ -949,7 +957,8 @@ public sealed partial class ZmsV2Engine : IDisposable
             _opmTimer.CaptureState(),
             regsCopy,
             writtenCopy,
-            new Dictionary<int, uint>(_prevTrackPointers));
+            new Dictionary<int, uint>(_prevTrackPointers),
+            CaptureMidi());
 
         _snapshots.Add(snap);
 
@@ -981,6 +990,7 @@ public sealed partial class ZmsV2Engine : IDisposable
 
         Array.Copy(snap.OpmShadowRegs, _opmShadowRegs, 256);
         Array.Copy(snap.OpmRegWritten, _opmRegWritten, 256);
+        RestoreMidi(snap.Midi);
         SyncX68SoundFromShadowRegs();
     }
 
