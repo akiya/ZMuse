@@ -11,6 +11,9 @@ public sealed class ZmsAudioPlayer : IDisposable
     private const int DefaultSampleRate = 44100;
     private const int DefaultChannels = 2;
 
+    // GM リセットなどの初期化を音源が処理し終える前に最初の音が届くと、発音が遅れる
+    private const int MidiInitWaitMilliseconds = 200;
+
     private readonly ZmsV2Engine _engine = new();
     private readonly object _stateSync = new();
     private WaveOutEvent? _waveOut;
@@ -107,7 +110,11 @@ public sealed class ZmsAudioPlayer : IDisposable
                 };
                 _waveOut.PlaybackStopped += OnWaveOutStopped;
                 _waveOut.Init(_provider);
-                _midi?.SendPending();
+                if (_midi != null)
+                {
+                    _midi.SendPending();
+                    Thread.Sleep(MidiInitWaitMilliseconds);
+                }
                 _isPlaying = true;
                 _waveOut.Play();
                 _midi?.Start(_waveOut);
