@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="設定 - ZMuse"
         Icon="pack://application:,,,/Assets/ZMuse.ico"
-        Width="600" Height="465"
+        Width="600" Height="535"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="#252526"
@@ -75,6 +75,24 @@
                 Content="PCM8 ポリモード (-O) で常駐させる"
                 Foreground="#EAEAEA"
                 Margin="0,0,0,12" />
+
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+        <TextBlock Text="MIDI 出力:" VerticalAlignment="Center" Width="120" />
+        <ComboBox x:Name="CmbMidiOut"
+                  Width="360"
+                  VerticalContentAlignment="Center" />
+      </StackPanel>
+
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+        <TextBlock Text="FM/PCM の遅延:" VerticalAlignment="Center" Width="120" />
+        <TextBox x:Name="TxtMidiAudioDelay"
+                 Width="54"
+                 Background="#1E1E1E"
+                 Foreground="#EAEAEA"
+                 BorderBrush="#3E3E42"
+                 Padding="6,3" />
+        <TextBlock Text="ms（MIDI 出力時のみ。0〜500）" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#9E9EA7" />
+      </StackPanel>
 
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
         <TextBlock Text="エディタ フォント:" VerticalAlignment="Center" Width="120" />

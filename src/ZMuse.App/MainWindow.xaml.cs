@@ -896,12 +896,16 @@ public partial class MainWindow : Window
                 _settings.Pcm8PolyMode,
                 startTrk,
                 startOff,
-                _settings.ZmusicEnvPaths);
+                _settings.ZmusicEnvPaths,
+                _settings.MidiOutDeviceName,
+                _settings.MidiAudioDelayMs);
             _playbackTracker = tracker;
             _playbackEdited = false;
             _autoScrollPausedByEdit = false;
             ApplyMuteSoloStates();
-            TxtStatus.Text = statusText;
+            TxtStatus.Text = _player.MidiDeviceUnavailable
+                ? $"{statusText} ※MIDI 出力デバイス「{_settings.MidiOutDeviceName}」を開けません"
+                : statusText;
         }
         catch (Exception ex)
         {

@@ -22,6 +22,12 @@ public sealed class AppSettings
     /// <summary>環境変数 zmusic に設定する検索フォルダ一覧（セミコロン区切り）。</summary>
     public string ZmusicEnvPaths { get; set; } = string.Empty;
 
+    /// <summary>MIDI 出力デバイス名（空の場合は MIDI を出力しない）。</summary>
+    public string MidiOutDeviceName { get; set; } = string.Empty;
+
+    /// <summary>MIDI 出力時に FM / PCM の音を遅らせる時間（ミリ秒）。MIDI 音源の発音遅れに合わせる。</summary>
+    public int MidiAudioDelayMs { get; set; }
+
     /// <summary>PCM8 ポリモード (-O) で常駐させるか。</summary>
     public bool Pcm8PolyMode { get; set; }
 
